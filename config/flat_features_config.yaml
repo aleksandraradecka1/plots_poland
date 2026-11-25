@@ -1,0 +1,239 @@
+PATHS:
+  area_file: apartment_prices/ursynow_district.geojson
+  flat_transactions: apartment_prices/lokale_ursynow.parquet
+  enriched_transactions: apartment_prices/lokale_ursynow_features.parquet
+RCN:
+  wfs_url: https://mapy.geoportal.gov.pl/wss/service/rcn
+  wfs_version: "2.0.0"
+  bbox_crs: EPSG:4326
+  layer: ms:lokale
+  garage_function: garaz
+  garage_match_days: 365
+  request_timeout_s: 120
+CADASTRE:
+  wfs_url: https://mapy.geoportal.gov.pl/wss/service/PZGIK/EGIB/WFS/UslugaZbiorcza
+  wfs_version: "2.0.0"
+  layer: ms:budynki
+  bdot_metadata_url: https://mapy.geoportal.gov.pl/wss/service/PZGIK/BDOT/WFS/PobieranieBDOT10k
+  bdot_metadata_layer: ms:BDOT10k_powiaty
+  county_teryt: "1465"
+  building_id_attribute: ID_BUDYNKU
+  floors_attribute: KONDYGNACJE_NADZIEMNE
+  snapshot_attribute: Data_aktualizacji
+  target_crs: EPSG:2180
+  page_size: 1000
+  max_pages: 50
+  request_timeout_s: 120
+OSM:
+  overpass_url: https://overpass-api.de/api/interpreter
+  fallback_urls:
+    - https://overpass.kumi.systems/api/interpreter
+    - https://overpass.private.coffee/api/interpreter
+  source_crs: EPSG:4326
+  levels_tag: building:levels
+  match_distance_m: 25.0
+  tile_divisions: 4
+  max_endpoints_per_tile: 2
+  request_timeout_s: 90
+FEATURES:
+  usable_area_column: lok_pow_uzyt
+  ancillary_area_column: lok_pow_przyn
+  rooms_column: lok_liczba_izb
+  floor_column: lok_nr_kond
+  local_id_column: lok_id_lokalu
+  building_key_pattern: '^(.*?_BUD)(?:\.\d+)?(?:_LOK.*)?$'
+  transaction_date_column: dok_data
+  transaction_type_column: tran_rodzaj_trans
+  seller_column: tran_sprzedajacy
+  buyer_column: tran_kupujacy
+  vat_columns:
+    - tran_vat
+    - lok_vat
+  vat_charged_label: vat_charged
+  vat_zero_label: no_vat
+  vat_missing_label: not_reported
+  floor_bands:
+    - {label: "1", min: 1, max: 1}
+    - {label: "2-3", min: 2, max: 3}
+    - {label: "4-6", min: 4, max: 6}
+    - {label: "7+", min: 7, max: null}
+  below_ground_label: below_ground
+  min_building_floors: 1
+  max_building_floors: 50
+  elevator_min_floors: 4
+  output_columns:
+    usable_area: usable_area
+    ancillary_area: ancillary_area
+    has_ancillary_area: has_ancillary_area
+    total_area: total_area
+    ancillary_usable_ratio: ancillary_usable_ratio
+    rooms: rooms
+    average_room_size: average_room_size
+    rooms_per_10_sqm: rooms_per_10_sqm
+    floor: floor
+    floor_band: floor_band
+    is_ground_floor: is_ground_floor
+    is_top_floor: is_top_floor
+    relative_floor: relative_floor
+    has_elevator: has_elevator
+    building_floor_count: building_floor_count
+    building_floor_source: building_floor_source
+    building_floor_date: building_floor_date
+    vat_status: vat_status
+    transaction_type: transaction_type
+    seller_type: seller_type
+    buyer_type: buyer_type
+    has_garage: has_garage
+    coordinate_x: x
+    coordinate_y: y
+ACCESSIBILITY:
+  request_timeout_s: 180
+  request_pause_s: 2.0
+  bbox_buffer_m: 2000.0
+  max_snap_distance_m: 100.0
+  centre_lat: 52.2319
+  centre_lon: 21.0059
+  walking_speed_kmh: 4.8
+  walk_score_minutes: 15
+  metro_category: metro_station
+  walk_score_categories:
+    - metro_station
+    - tram_bus_stop
+    - school_kindergarten
+    - university
+    - healthcare
+    - supermarket_mall
+    - restaurant_cafe_service
+    - sport_culture
+    - park
+    - forest
+    - green_area
+    - cycleway
+  walk_network_filters:
+    - 'way["highway"~"^(footway|path|pedestrian|living_street|residential|service|unclassified|tertiary|secondary|primary|cycleway|steps|track)$"]'
+  categories:
+    - name: metro_station
+      geometry_kind: point
+      output_column: metro_station_distance_m
+      filters:
+        - 'nwr["station"="subway"]'
+    - name: tram_bus_stop
+      geometry_kind: point
+      output_column: tram_bus_stop_distance_m
+      filters:
+        - 'nwr["highway"="bus_stop"]'
+        - 'nwr["railway"="tram_stop"]'
+    - name: park
+      geometry_kind: area
+      output_column: park_distance_m
+      filters:
+        - 'nwr["leisure"~"^(park|garden|recreation_ground)$"]'
+    - name: forest
+      geometry_kind: area
+      output_column: forest_distance_m
+      filters:
+        - 'nwr["landuse"="forest"]'
+        - 'nwr["natural"="wood"]'
+    - name: river
+      geometry_kind: line
+      output_column: river_distance_m
+      filters:
+        - 'nwr["waterway"="river"]'
+    - name: school_kindergarten
+      geometry_kind: point
+      output_column: school_kindergarten_distance_m
+      filters:
+        - 'nwr["amenity"="school"]'
+        - 'nwr["amenity"="kindergarten"]'
+    - name: university
+      geometry_kind: point
+      output_column: university_distance_m
+      filters:
+        - 'nwr["amenity"="university"]'
+        - 'nwr["amenity"="college"]'
+    - name: healthcare
+      geometry_kind: point
+      output_column: healthcare_distance_m
+      filters:
+        - 'nwr["amenity"~"^(hospital|clinic|doctors|pharmacy)$"]'
+        - 'nwr["healthcare"]'
+    - name: supermarket_mall
+      geometry_kind: point
+      output_column: supermarket_mall_distance_m
+      filters:
+        - 'nwr["shop"~"^(supermarket|convenience|mall|department_store)$"]'
+        - 'nwr["amenity"="marketplace"]'
+    - name: restaurant_cafe_service
+      geometry_kind: point
+      output_column: restaurant_cafe_service_distance_m
+      filters:
+        - 'nwr["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|post_office|atm)$"]'
+    - name: sport_culture
+      geometry_kind: point
+      output_column: sport_culture_distance_m
+      filters:
+        - 'nwr["leisure"~"^(sports_centre|fitness_centre|stadium|swimming_pool)$"]'
+        - 'nwr["amenity"~"^(theatre|cinema|arts_centre|community_centre|library)$"]'
+        - 'nwr["tourism"="museum"]'
+    - name: arterial_road
+      geometry_kind: line
+      output_column: arterial_road_distance_m
+      filters:
+        - 'way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary)$"]'
+    - name: open_land
+      geometry_kind: area
+      output_column: open_land_distance_m
+      filters:
+        - 'nwr["landuse"~"^(farmland|orchard|vineyard)$"]'
+        - 'nwr["natural"~"^(heath)$"]'
+    - name: cycleway
+      geometry_kind: line
+      output_column: cycleway_distance_m
+      filters:
+        - 'way["highway"="cycleway"]'
+        - 'way["cycleway"]'
+    - name: green_area
+      geometry_kind: area
+      output_column: green_area_distance_m
+      filters:
+        - 'nwr["leisure"~"^(park|garden|nature_reserve|recreation_ground)$"]'
+        - 'nwr["landuse"~"^(forest|meadow|grass|village_green)$"]'
+        - 'nwr["natural"~"^(wood|scrub|grassland)$"]'
+    - name: industrial
+      geometry_kind: area
+      output_column: industrial_distance_m
+      filters:
+        - 'nwr["landuse"="industrial"]'
+        - 'nwr["man_made"="works"]'
+        - 'nwr["landuse"="quarry"]'
+        - 'nwr["amenity"="waste_transfer_station"]'
+        - 'nwr["man_made"="wastewater_plant"]'
+    - name: brownfield
+      geometry_kind: area
+      output_column: brownfield_distance_m
+      filters:
+        - 'nwr["landuse"="brownfield"]'
+        - 'nwr["landuse"="greenfield"]'
+    - name: water_body
+      geometry_kind: area
+      output_column: water_body_distance_m
+      filters:
+        - 'nwr["natural"="water"]'
+        - 'nwr["waterway"="riverbank"]'
+        - 'nwr["landuse"="reservoir"]'
+    - name: power_line
+      geometry_kind: mixed
+      output_column: power_line_distance_m
+      filters:
+        - 'nwr["power"~"^(line|minor_line|substation)$"]'
+    - name: cemetery
+      geometry_kind: area
+      output_column: cemetery_distance_m
+      filters:
+        - 'nwr["landuse"="cemetery"]'
+        - 'nwr["amenity"="grave_yard"]'
+  output_columns:
+    centre_distance: centre_distance_m
+    metro_walk_time: metro_walk_time_min
+    metro_walk_distance: metro_walk_distance_m
+    walk_score: walkability_score
