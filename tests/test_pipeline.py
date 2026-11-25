@@ -9,8 +9,10 @@ import pytest
 from shapely.geometry import Point, box
 
 from apartment_prices.accessibility_features import AccessibilityData
+from apartment_prices.street_features import StreetData
 from apartment_prices.config import load_config
 from apartment_prices.pipeline import FlatFeaturePipeline
+from apartment_prices.transit_features import TransitData
 
 
 class FakeTransactionSource:
@@ -75,6 +77,26 @@ class FakeAccessibilitySource:
         )
 
 
+class FakeTransitSource:
+    """Return prepared transit data."""
+
+    def download(self, bbox: tuple[float, float, float, float]) -> TransitData:
+        """Return empty transit data to keep the pipeline offline."""
+        return TransitData.empty("EPSG:2180")
+
+
+class FakeStreetSource:
+    """Return empty street data to keep the pipeline offline."""
+
+    def download(self, bbox: tuple[float, float, float, float]) -> StreetData:
+        """Return empty street data."""
+        import geopandas as gpd
+
+        return StreetData(
+            roads=gpd.GeoDataFrame(columns=["highway", "geometry"], geometry="geometry", crs="EPSG:2180"),
+            unavailable=False,
+        )
+
 def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
     """Combine physical, garage and accessibility features into one parquet."""
     config = load_config(Path("config/flat_features_config.yaml"))
@@ -85,6 +107,9 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
             area_file=tmp_path / "area.geojson",
             flat_transactions=tmp_path / "flats.parquet",
             enriched_transactions=tmp_path / "enriched.parquet",
+        ),
+        construction_year=replace(
+            config.construction_year, output_file=tmp_path / "years.parquet"
         ),
     )
     gpd.GeoDataFrame(
@@ -111,6 +136,14 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
         crs="EPSG:2180",
     )
     flats.to_parquet(config.paths.flat_transactions)
+    pd.DataFrame(
+        {
+            "building_id": ["146513_8.1079.10_BUD"],
+            "construction_year_min": [2000],
+            "construction_year_max": [2005],
+            "construction_year_mid": [2002.5],
+        }
+    ).to_parquet(config.construction_year.output_file, index=False)
     garages = gpd.GeoDataFrame(
         {
             "lok_funkcja": ["garaz"],
@@ -125,6 +158,8 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
         cadastral_source=FakeCadastreSource(),
         osm_source=FakeOsmSource(),
         accessibility_source=FakeAccessibilitySource(),
+        transit_source=FakeTransitSource(),
+        street_source=FakeStreetSource(),
     )
     enriched = pipeline.run()
 
@@ -142,4 +177,16 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
     assert written["metro_station_distance_m"].iloc[1] == pytest.approx(282.842712)
     assert written["walkability_score"].tolist() == [1, 1]
     assert pd.isna(written["metro_walk_time_min"]).all()
+    assert pd.isna(written["pt_lines_count"]).all()
+    assert pd.isna(written["pt_centre_travel_time_peak_min"]).all()
+    assert written["construction_year_min"].iloc[0] == 2000
+    assert written["building_age_min"].iloc[0] == 19
+    assert written["building_age_max"].iloc[0] == 24
+    assert pd.isna(written["building_age_min"].iloc[1])
+    assert written["surrounding_buildings_count"].tolist() == [0, 0]
     assert enriched.equals(written)
+
+    config.construction_year.output_file.unlink()
+    without_years = pipeline.run()
+    assert pd.isna(without_years["construction_year_min"]).all()
+    assert pd.isna(without_years["building_age_mid"]).all()

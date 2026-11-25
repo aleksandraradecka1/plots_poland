@@ -63,32 +63,32 @@ Mostly available directly from RCN `ms:lokale`.
 
 ## 2. Building-level and immediate surroundings
 
-| Feature | Type | Source | Notes | Importance | Difficulty |
-|---|---|---|---|---|---|
-| building footprint area | numeric | BDOT10k | Density and scale proxy  | Low | Medium |
-| building perimeter / shape index | numeric | BDOT10k | Compact vs elongated blocks  | Low | Medium |
-| number of floors | numeric | BDOT10k | `liczbaKondygnacji`: above-ground storeys; needed for relative floor  | High | Medium |
-| building height | numeric | LiDAR / OSM / listings | BDOT10k does not store height  | Medium | Medium |
-| building function/type | categorical | BDOT10k | Multi-family, tenement, detached, service  | Medium | Medium |
-| construction year | numeric | permits / municipal records / listings | Not in BDOT10k; often missing, use cohort if needed  | High | High |
-| building age | numeric | derived | Age = transaction year − construction year  | High | High |
-| renovation / thermal modernisation | boolean/year | permits / listings | Prefab blocks renovated in the 2000s  | High | High |
-| construction technology/material | categorical | listings / building documentation | Not in BDOT10k  | Medium | High |
-| roof type | categorical | LiDAR / listings / building documentation | Not in BDOT10k  | Low | Medium |
-| number of units in building | numeric | RCN grouping / cadastre | Scale, anonymity, management quality  | Medium | Medium |
-| units per floor / staircases | numeric | cadastre / floor plans | Dense buildings vs small condos  | Low | High |
-| building-level transaction count | numeric | RCN | Liquidity and comparables availability  | Medium | Low |
-| building-level average price/m² | numeric | RCN (leave-one-out) | Very strong local signal  | High | Low |
-| building-level price dispersion | numeric | RCN | Heterogeneity within building  | Low | Low |
-| floor-area ratio / built-up intensity (200 m buffer) | numeric | BDOT10k building footprints | Built footprint area / buffer area around building; captures local urban intensity better than parcel coverage  | Medium | Medium |
-| age of surrounding buildings | numeric | BDOT10k + permits/cadastre/listings | Mean/median age or share of buildings by age cohort in 100–200 m buffer; captures neighbourhood maturity  | Medium | High |
-| standard/maintenance of surroundings | ordinal/numeric | Street View / CV / municipal data | How well nearby buildings/common areas are maintained (facade condition, renovation, litter/graffiti proxies); aggregate over nearby buildings/buffer  | Medium | High |
-| parking ratio (spaces per unit) | numeric | cadastre / listings | Scarce parking = premium  | Medium | High |
-| common amenities (lift, gym, pool, playground) | boolean | listings | New developments  | Medium | High |
-| heritage / monument status | boolean | conservation register | Renovation constraints, prestige  | Medium | Medium |
-| energy performance class | ordinal | energy certificates | Increasingly relevant  | Medium | High |
-| facade condition | ordinal | Street View / CV | Proxy for maintenance  | Medium | High |
-| building adjacency / privacy | numeric | BDOT10k | Average distance/obstruction metric for the whole building outline; building-level proxy for privacy  | Medium | Medium |
+| Feature | Type | Source | Notes | Importance | Difficulty | Status |
+|---|---|---|---|---|---|---|
+| building footprint area | numeric | BDOT10k | Density and scale proxy | Low | Medium | Implemented |
+| building perimeter / shape index | numeric | BDOT10k | Compact vs elongated blocks | Low | Medium | Implemented |
+| number of floors | numeric | BDOT10k | `liczbaKondygnacji`: above-ground storeys; needed for relative floor | High | Medium | Implemented |
+| building height | numeric | LiDAR / OSM / listings | BDOT10k does not store height | Medium | Medium | Not in scope |
+| building function/type | categorical | BDOT10k | Multi-family, tenement, detached, service | Medium | Medium | Implemented |
+| construction year | numeric | permits / municipal records / listings | Not in BDOT10k; often missing, use cohort if needed | High | High | Not in scope |
+| building age | numeric | derived | Age = transaction year − construction year | High | High | Not in scope |
+| renovation / thermal modernisation | boolean/year | permits / listings | Prefab blocks renovated in the 2000s | High | High | Not in scope |
+| construction technology/material | categorical | listings / building documentation | Not in BDOT10k | Medium | High | Not in scope |
+| roof type | categorical | LiDAR / listings / building documentation | Not in BDOT10k | Low | Medium | Not in scope |
+| number of units in building | numeric | RCN grouping / cadastre | Scale, anonymity, management quality | Medium | Medium | Not in scope |
+| units per floor / staircases | numeric | cadastre / floor plans | Dense buildings vs small condos | Low | High | Not in scope |
+| building-level transaction count | numeric | RCN | Liquidity and comparables availability | Medium | Low | Skipped |
+| building-level average price/m² | numeric | RCN (leave-one-out) | Very strong local signal | High | Low | Skipped |
+| building-level price dispersion | numeric | RCN | Heterogeneity within building | Low | Low | Skipped |
+| floor-area ratio / built-up intensity (200 m buffer) | numeric | BDOT10k building footprints | Built footprint area / buffer area around building; captures local urban intensity better than parcel coverage | Medium | Medium | Implemented |
+| age of surrounding buildings | numeric | BDOT10k + permits/cadastre/listings | Mean/median age or share of buildings by age cohort in 100–200 m buffer; captures neighbourhood maturity | Medium | High | Not in scope |
+| standard/maintenance of surroundings | ordinal/numeric | Street View / CV / municipal data | How well nearby buildings/common areas are maintained (facade condition, renovation, litter/graffiti proxies); aggregate over nearby buildings/buffer | Medium | High | Skipped |
+| parking ratio (spaces per unit) | numeric | cadastre / listings | Scarce parking = premium | Medium | High | Implemented |
+| common amenities (lift, gym, pool, playground) | boolean | listings | New developments | Medium | High | Not in scope |
+| heritage / monument status | boolean | conservation register | Renovation constraints, prestige | Medium | Medium | Blocked |
+| energy performance class | ordinal | energy certificates | Increasingly relevant | Medium | High | Not in scope |
+| facade condition | ordinal | Street View / CV | Proxy for maintenance | Medium | High | Skipped |
+| building adjacency / privacy | numeric | BDOT10k | Average distance/obstruction metric for the whole building outline; building-level proxy for privacy | Medium | Medium | Implemented |
 
 **Verified BDOT10k building attributes** (Dz.U. 2021 poz. 1412, Załącznik nr 2 and nr 3):
 `funkcjaOgolnaBudynku`, `przewazajacaFunkcjaBudynku`, `funkcjaSzczegolowaBudynku`,
@@ -112,9 +112,9 @@ a spatial join can attach the wrong part of a multi-part building.
 | distance to nearest metro station | numeric | OSM / ZTM | Straight-line or network distance; Line 1 is a major driver in Ursynów  | High | Medium | Implemented |
 | walking time / distance to metro | numeric | OSMnx / OSM network | Compute via pedestrian network (OSMnx/OSRM/Valhalla), not straight-line  | High | Medium | Implemented |
 | distance to tram/bus stop | numeric | OSM / ZTM | Straight-line or network distance; diminishing returns beyond ~300 m  | Medium | Medium | Implemented |
-| number of PT lines / frequency | numeric | ZTM GTFS | Service quality, not just proximity  | Medium | High | Not in scope |
-| travel time to Centrum by PT | numeric | GTFS / routing | Peak vs off-peak; routing engine required  | Medium | High | Not in scope |
-| travel time to major job hubs by PT/car | numeric | GTFS / OSM routing | Mokotów business district, Śródmieście; specify mode and peak/off-peak  | Medium | High | Not in scope |
+| number of PT lines / frequency | numeric | ZTM GTFS | Distinct PT lines and peak departures within the access walk radius; `pt_lines_count`, `pt_peak_departures_per_hour`  | Medium | High | Implemented |
+| travel time to Centrum by PT | numeric | GTFS / routing | Fastest scheduled journey by public transport to Centrum (peak and off-peak); `pt_centre_travel_time_peak_min`, `pt_centre_travel_time_offpeak_min`  | Medium | High | Implemented |
+| travel time to major job hubs by PT/car | numeric | GTFS / OSM routing | PT travel time to the configured job hubs (Służewiec, Centrum Śródmieście; Mokotów business district); `pt_job_hub_travel_time_peak_min`, `pt_job_hub_travel_time_offpeak_min`  | Medium | High | Implemented |
 | walkability / 15-minute score | numeric | OSM POIs | Composite index  | Medium | Medium | Implemented |
 | distance to Vistula / parks / Kabaty forest | numeric | OSM / land cover | Green and recreation premium  | High | Medium | Implemented |
 | distance to schools and kindergartens | numeric | OSM / GUS | Family demand  | Medium | Medium | Implemented |
@@ -123,7 +123,7 @@ a spatial join can attach the wrong part of a multi-part building.
 | distance to supermarkets / malls | numeric | OSM | Convenience  | Medium | Medium | Implemented |
 | distance to restaurants, cafes, services | numeric | OSM | Urban amenity index  | Medium | Medium | Implemented |
 | distance to sport/culture facilities | numeric | OSM | Lifestyle amenities  | Low | Medium | Implemented |
-| street class / traffic volume | categorical/numeric | OSM / GDDKiA | Noise and safety  | Medium | Medium | Not in scope |
+| street class / traffic volume | categorical/numeric | OSM / Overpass | Nearest road distance/class, major-road distance and major-road count within 200 m  | Medium | Medium | Implemented |
 | distance to arterial roads (S2, S79, Puławska) | numeric | OSM | Accessibility vs noise  | Medium | Medium | Implemented |
 | parking availability / parking pressure | numeric | Warsaw data / OSM | On-street parking zones  | Medium | High | Not in scope |
 | bike infrastructure | numeric | OSM | Growing relevance  | Low | Medium | Implemented |
@@ -131,9 +131,9 @@ a spatial join can attach the wrong part of a multi-part building.
 | distance to city edge / open land | numeric | land cover | Development pressure  | Low | Medium | Implemented |
 | isochrone area (10/15/30 min) | numeric | routing | Captures overall connectivity  | Medium | High | Not in scope |
 
-**Status legend:** `Implemented` = produced by `apartment_prices.pipeline` from OSM/Overpass or carried through from the RCN extract; `Blocked` = needs a dataset not available locally; `Not in scope` = deferred to a later iteration (non-distance features, GTFS/routing-engine travel times and isochrones).
+**Status legend:** `Implemented` = produced by `apartment_prices.pipeline` from OSM/Overpass, GTFS or carried through from the RCN extract; `Blocked` = needs a dataset not available locally; `Not in scope` = deferred to a later iteration (non-distance features and isochrone areas).
 
-**Implementation notes:** every distance is a straight-line Euclidean distance in EPSG:2180 from the RCN building point to the nearest matching OSM feature (`geopandas.sjoin_nearest`). `x` and `y` are the flat's EPSG:2180 geometry coordinates; `lon`/`lat` are carried through from the RCN extract. Categories, Overpass filters and output column names live under `ACCESSIBILITY` in `config/flat_features_config.yaml`. Downloads use the district bbox expanded by `bbox_buffer_m` so features just outside the boundary are not lost. The Vistula / parks / Kabaty forest row is split into `river_distance_m`, `park_distance_m` and `forest_distance_m`. `metro_walk_distance_m` and `metro_walk_time_min` use the OSM foot network: walkable ways are downloaded, a node graph is built, and a multi-source Dijkstra from every metro station gives the network distance. The straight-line gap between each flat or station and its nearest network node is added to the network distance, and points farther than `max_snap_distance_m` from the network get nulls; time uses the configured `walking_speed_kmh`. `walkability_score` counts how many configured amenity categories have a feature within `walk_score_minutes` of walking at that speed. `centre_distance_m` uses the PKiN coordinates. Distances to polygons are zero inside the polygon; distances to lines are distances to the line. An Overpass outage yields nulls for the affected columns and a null `walkability_score` rather than failing the pipeline. Peak/off-peak PT travel times, PT line frequency and isochrone areas need ZTM GTFS plus a routing engine and are deferred.
+**Implementation notes:** the GTFS features use the mkuran GTFS re-feed at `https://mkuran.pl/gtfs/warsaw.zip` (cached as `input_data/gtfs_warszawa.zip` for `cache_max_age_days`) and the in-repo forward connection scan in `apartment_prices.transit_router.TransitRouter`; the official feed is not used by default because it omits the metro. Every distance is a straight-line Euclidean distance in EPSG:2180 from the RCN building point to the nearest matching OSM feature (`geopandas.sjoin_nearest`). `x` and `y` are the flat's EPSG:2180 geometry coordinates; `lon`/`lat` are carried through from the RCN extract. Categories, Overpass filters and output column names live under `ACCESSIBILITY` in `config/flat_features_config.yaml`. Downloads use the district bbox expanded by `bbox_buffer_m` so features just outside the boundary are not lost. The Vistula / parks / Kabaty forest row is split into `river_distance_m`, `park_distance_m` and `forest_distance_m`. `metro_walk_distance_m` and `metro_walk_time_min` use the OSM foot network: walkable ways are downloaded, a node graph is built, and a multi-source Dijkstra from every metro station gives the network distance. The straight-line gap between each flat or station and its nearest network node is added to the network distance, and points farther than `max_snap_distance_m` from the network get nulls; time uses the configured `walking_speed_kmh`. `walkability_score` counts how many configured amenity categories have a feature within `walk_score_minutes` of walking at that speed. `centre_distance_m` uses the PKiN coordinates. Distances to polygons are zero inside the polygon; distances to lines are distances to the line. An Overpass outage yields nulls for the affected columns and a null `walkability_score` rather than failing the pipeline. Isochrone areas still need a routing engine and are deferred. Street features come from OSM `highway` ways under `STREET` in `config/flat_features_config.yaml`: `nearest_road_distance_m` measures access to the nearest drivable road, `nearest_road_class` labels that road by the configured highway class, `nearest_major_road_distance_m` measures proximity to larger/noisier roads (motorway through secondary by default), and `major_road_count_200m` counts major-road segments within a 200 m buffer. An Overpass outage yields null distances/class/count for these columns.
 
 ## 4. Neighbourhood socio-demographics
 

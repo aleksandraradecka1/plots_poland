@@ -86,6 +86,56 @@ FEATURES:
     has_garage: has_garage
     coordinate_x: x
     coordinate_y: y
+BUILDING:
+  buffer_m: 200.0
+  osm_roof_tag: roof:shape
+  osm_roof_match_distance_m: 25.0
+  output_columns:
+    footprint_area: building_footprint_area_m2
+    perimeter: building_perimeter_m
+    shape_index: building_shape_index
+    type: building_type
+    far: floor_area_ratio_200m
+    adjacency: building_nearest_building_distance_m
+    parking_ratio: parking_ratio_200m
+    roof_type: roof_type
+TRANSIT:
+  gtfs_url: https://mkuran.pl/gtfs/warsaw.zip
+  gtfs_cache: input_data/gtfs_warsaw.zip
+  cache_max_age_days: 7
+  source_crs: EPSG:4326
+  target_crs: EPSG:2180
+  request_timeout_s: 300
+  service_weekday: wednesday
+  peak_departure_time: "07:30"
+  offpeak_departure_time: "12:00"
+  frequency_start_time: "07:00"
+  frequency_end_time: "09:00"
+  connection_window_start_time: "04:00"
+  max_journey_minutes: 120
+  access_walk_radius_m: 500.0
+  max_access_distance_m: 1000.0
+  destination_walk_radius_m: 800.0
+  transfer_walk_radius_m: 300.0
+  min_transfer_time_s: 120
+  walking_speed_kmh: 4.8
+  line_column: route_short_name
+  centre_lat: 52.2319
+  centre_lon: 21.0059
+  job_hubs:
+    - name: srodmiescie
+      lat: 52.2319
+      lon: 21.0059
+    - name: sluzewiec
+      lat: 52.1820
+      lon: 20.9970
+  output_columns:
+    pt_lines: pt_lines_count
+    pt_departures_per_hour: pt_peak_departures_per_hour
+    centre_travel_peak: pt_centre_travel_time_peak_min
+    centre_travel_offpeak: pt_centre_travel_time_offpeak_min
+    job_hub_travel_peak: pt_job_hub_travel_time_peak_min
+    job_hub_travel_offpeak: pt_job_hub_travel_time_offpeak_min
 ACCESSIBILITY:
   request_timeout_s: 180
   request_pause_s: 2.0
@@ -232,8 +282,114 @@ ACCESSIBILITY:
       filters:
         - 'nwr["landuse"="cemetery"]'
         - 'nwr["amenity"="grave_yard"]'
+    - name: parking
+      geometry_kind: area
+      output_column: parking_distance_m
+      filters:
+        - 'nwr["amenity"="parking"]'
   output_columns:
     centre_distance: centre_distance_m
     metro_walk_time: metro_walk_time_min
     metro_walk_distance: metro_walk_distance_m
     walk_score: walkability_score
+STREET:
+  request_timeout_s: 180
+  request_pause_s: 2.0
+  bbox_buffer_m: 2000.0
+  road_filters:
+    - 'way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|living_street|unclassified|service)$"]'
+  major_road_classes:
+    - motorway
+    - motorway_link
+    - trunk
+    - trunk_link
+    - primary
+    - primary_link
+    - secondary
+    - secondary_link
+  road_classes:
+    - name: motorway
+      highway_values: [motorway, motorway_link]
+    - name: trunk
+      highway_values: [trunk, trunk_link]
+    - name: primary
+      highway_values: [primary, primary_link]
+    - name: secondary
+      highway_values: [secondary, secondary_link]
+    - name: tertiary
+      highway_values: [tertiary, tertiary_link]
+    - name: residential
+      highway_values: [residential, living_street]
+    - name: service
+      highway_values: [service, unclassified]
+  major_road_buffer_m: 200.0
+  output_columns:
+    nearest_road_distance: nearest_road_distance_m
+    nearest_road_class: nearest_road_class
+    nearest_major_road_distance: nearest_major_road_distance_m
+    major_road_count_200m: major_road_count_200m
+CONSTRUCTION_YEAR:
+  # GUGiK orthophoto sheet index (per-year layers with acquisition dates + GeoTIFF URLs).
+  index_wfs_url: https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WFS/Skorowidze
+  wfs_version: "2.0.0"
+  layer_prefix: "gugik:SkorowidzOrtofomapy"
+  target_crs: EPSG:2180
+  page_size: 1000
+  max_pages: 200
+  request_timeout_s: 120
+  request_pause_s: 0.5
+  download_timeout_s: 600
+  clip_to_area: true
+  # Local artifacts (created on demand; ignored by .gitignore).
+  imagery_dir: apartment_prices/data/ortho
+  index_file: apartment_prices/data/ortho_sheets.parquet
+  buildings_file: apartment_prices/data/buildings_ursynow.parquet
+  labels_file: apartment_prices/data/construction_year_labels.parquet
+  review_file: apartment_prices/data/construction_year_review.csv
+  review_dir: apartment_prices/data/review_strips
+  output_file: apartment_prices/data/buildings_construction_year.parquet
+  # Footprint scope: "district" labels every cadastral building, " flats" only
+  # the buildings that host transactions in the flat extract.
+  scope: district
+  # Crop geometry and appearance-scoring thresholds.
+  crop_margin_m: 5.0
+  context_ring_m: 12.0
+  min_building_area_m2: 4.0
+  max_crop_px: 512
+  distinct_low: 0.6
+  distinct_high: 2.5
+  ref_dist_low: 0.4
+  ref_dist_high: 2.0
+  min_confidence: 0.55
+  # Presence-score decision bands (below low = absent, above high = present).
+  score_low: 0.35
+  score_high: 0.65
+  # Optional SAM roof-mask refinement (uv sync --group ml); falls back to
+  # rasterized cadastral footprints when unavailable.
+  sam_enabled: true
+  sam_model_type: vit_b
+  sam_weights_url: https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth
+  sam_weights_file: apartment_prices/data/sam_vit_b_01ec64.pth
+  sam_max_buildings: 3000
+  # Age of surrounding buildings: leave-one-out buffer statistics.
+  surrounding_radius_m: 150.0
+  min_surrounding_known: 3
+  age_cohort_bounds: [2005, 2010, 2015, 2020]
+  output_columns:
+    construction_year_min: construction_year_min
+    construction_year_max: construction_year_max
+    construction_year_mid: construction_year_mid
+    building_age_min: building_age_min
+    building_age_max: building_age_max
+    building_age_mid: building_age_mid
+    surrounding_buildings_count: surrounding_buildings_count
+    surrounding_year_known_share: surrounding_year_known_share
+    surrounding_age_mean: surrounding_age_mean
+    surrounding_age_median: surrounding_age_median
+    surrounding_age_std: surrounding_age_std
+    surrounding_age_iqr: surrounding_age_iqr
+    surrounding_share_le_2005: surrounding_share_le_2005
+    surrounding_share_2006_2010: surrounding_share_2006_2010
+    surrounding_share_2011_2015: surrounding_share_2011_2015
+    surrounding_share_2016_2020: surrounding_share_2016_2020
+    surrounding_share_2021_plus: surrounding_share_2021_plus

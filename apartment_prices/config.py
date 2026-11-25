@@ -6,6 +6,8 @@ from typing import Any, Literal, cast
 
 import yaml
 
+from apartment_prices.transit_utils import clock_seconds
+
 
 GeometryKind = Literal["point", "line", "area", "mixed"]
 
@@ -75,6 +77,16 @@ class FloorBandConfig:
 
 
 @dataclass(frozen=True)
+class BuildingConfig:
+    """Hold buffer and output settings for building-level features."""
+
+    buffer_m: float
+    osm_roof_tag: str
+    osm_roof_match_distance_m: float
+    output_columns: dict[str, str]
+
+
+@dataclass(frozen=True)
 class FeaturesConfig:
     """Hold source column names, thresholds and output feature names."""
 
@@ -139,6 +151,157 @@ class AccessibilityConfig:
 
 
 @dataclass(frozen=True)
+class StreetClassConfig:
+    """Hold one road-class group used for street feature extraction."""
+
+    name: str
+    highway_values: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StreetConfig:
+    """Hold Overpass and classification settings for street features."""
+
+    overpass_url: str
+    fallback_urls: tuple[str, ...]
+    source_crs: str
+    target_crs: str
+    request_timeout_s: int
+    request_pause_s: float
+    bbox_buffer_m: float
+    road_filters: tuple[str, ...]
+    major_road_classes: tuple[str, ...]
+    road_classes: tuple[StreetClassConfig, ...]
+    major_road_buffer_m: float
+    output_columns: dict[str, str]
+
+
+@dataclass(frozen=True)
+class JobHubConfig:
+    """Hold one public-transport job destination."""
+
+    name: str
+    lat: float
+    lon: float
+
+
+@dataclass(frozen=True)
+class TransitConfig:
+    """Hold GTFS download, service-day and routing settings."""
+
+    gtfs_url: str
+    gtfs_cache: Path
+    cache_max_age_days: int
+    source_crs: str
+    target_crs: str
+    request_timeout_s: int
+    service_weekday: str
+    peak_departure_time: str
+    offpeak_departure_time: str
+    frequency_start_time: str
+    frequency_end_time: str
+    connection_window_start_time: str
+    max_journey_minutes: float
+    access_walk_radius_m: float
+    max_access_distance_m: float
+    destination_walk_radius_m: float
+    transfer_walk_radius_m: float
+    min_transfer_time_s: int
+    walking_speed_kmh: float
+    line_column: str
+    centre_lat: float
+    centre_lon: float
+    job_hubs: tuple[JobHubConfig, ...]
+    output_columns: dict[str, str]
+
+    @property
+    def walking_speed_m_per_s(self) -> float:
+        """Return the configured walking speed in metres per second."""
+        return self.walking_speed_kmh * 1000 / 3600
+
+    @property
+    def peak_departure_seconds(self) -> int:
+        """Return the peak departure time as seconds after midnight."""
+        return clock_seconds(self.peak_departure_time)
+
+    @property
+    def offpeak_departure_seconds(self) -> int:
+        """Return the off-peak departure time as seconds after midnight."""
+        return clock_seconds(self.offpeak_departure_time)
+
+    @property
+    def frequency_start_seconds(self) -> int:
+        """Return the start of the frequency window as seconds after midnight."""
+        return clock_seconds(self.frequency_start_time)
+
+    @property
+    def frequency_end_seconds(self) -> int:
+        """Return the end of the frequency window as seconds after midnight."""
+        return clock_seconds(self.frequency_end_time)
+
+    @property
+    def frequency_window_hours(self) -> float:
+        """Return the length of the frequency observation window in hours."""
+        return (
+            self.frequency_end_seconds - self.frequency_start_seconds
+        ) / 3600
+
+    @property
+    def max_journey_seconds(self) -> int:
+        """Return the maximum journey duration in seconds."""
+        return int(self.max_journey_minutes * 60)
+
+    @property
+    def connection_window_start_seconds(self) -> int:
+        """Return the start of the connection window as seconds after midnight."""
+        return clock_seconds(self.connection_window_start_time)
+
+
+@dataclass(frozen=True)
+class ConstructionYearConfig:
+    """Hold orthophoto index, presence labeling and surrounding-age settings."""
+
+    index_wfs_url: str
+    wfs_version: str
+    layer_prefix: str
+    target_crs: str
+    page_size: int
+    max_pages: int
+    request_timeout_s: int
+    request_pause_s: float
+    download_timeout_s: int
+    clip_to_area: bool
+    imagery_dir: Path
+    index_file: Path
+    buildings_file: Path
+    labels_file: Path
+    review_file: Path
+    review_dir: Path
+    output_file: Path
+    scope: str
+    crop_margin_m: float
+    context_ring_m: float
+    min_building_area_m2: float
+    max_crop_px: int
+    distinct_low: float
+    distinct_high: float
+    ref_dist_low: float
+    ref_dist_high: float
+    min_confidence: float
+    score_low: float
+    score_high: float
+    sam_enabled: bool
+    sam_model_type: str
+    sam_weights_url: str
+    sam_weights_file: Path
+    sam_max_buildings: int
+    surrounding_radius_m: float
+    min_surrounding_known: int
+    age_cohort_bounds: tuple[int, ...]
+    output_columns: dict[str, str]
+
+
+@dataclass(frozen=True)
 class FlatFeatureConfig:
     """Hold all configuration for flat-level feature extraction."""
 
@@ -147,7 +310,11 @@ class FlatFeatureConfig:
     cadastre: CadastreConfig
     osm: OsmConfig
     features: FeaturesConfig
+    building: BuildingConfig
     accessibility: AccessibilityConfig
+    street: StreetConfig
+    construction_year: ConstructionYearConfig
+    transit: TransitConfig
 
 
 def _section(raw: dict[str, Any], name: str) -> dict[str, Any]:
@@ -170,7 +337,11 @@ def load_config(path: Path) -> FlatFeatureConfig:
     cadastre_raw = _section(raw, "CADASTRE")
     osm_raw = _section(raw, "OSM")
     features_raw = _section(raw, "FEATURES")
+    building_raw = _section(raw, "BUILDING")
     accessibility_raw = _section(raw, "ACCESSIBILITY")
+    street_raw = _section(raw, "STREET")
+    construction_year_raw = _section(raw, "CONSTRUCTION_YEAR")
+    transit_raw = _section(raw, "TRANSIT")
 
     paths = PathsConfig(
         area_file=Path(paths_raw["area_file"]),
@@ -241,6 +412,12 @@ def load_config(path: Path) -> FlatFeatureConfig:
         elevator_min_floors=int(features_raw["elevator_min_floors"]),
         output_columns=dict(features_raw["output_columns"]),
     )
+    building = BuildingConfig(
+        buffer_m=float(building_raw["buffer_m"]),
+        osm_roof_tag=str(building_raw["osm_roof_tag"]),
+        osm_roof_match_distance_m=float(building_raw["osm_roof_match_distance_m"]),
+        output_columns=dict(building_raw["output_columns"]),
+    )
     categories = tuple(
         PoiCategoryConfig(
             name=str(category["name"]),
@@ -269,11 +446,112 @@ def load_config(path: Path) -> FlatFeatureConfig:
         categories=categories,
         output_columns=dict(accessibility_raw["output_columns"]),
     )
+    road_classes = tuple(
+        StreetClassConfig(
+            name=str(item["name"]),
+            highway_values=tuple(str(value) for value in item["highway_values"]),
+        )
+        for item in street_raw["road_classes"]
+    )
+    street = StreetConfig(
+        overpass_url=osm.overpass_url,
+        fallback_urls=osm.fallback_urls,
+        source_crs=osm.source_crs,
+        target_crs=cadastre.target_crs,
+        request_timeout_s=int(street_raw["request_timeout_s"]),
+        request_pause_s=float(street_raw["request_pause_s"]),
+        bbox_buffer_m=float(street_raw["bbox_buffer_m"]),
+        road_filters=tuple(str(flt) for flt in street_raw["road_filters"]),
+        major_road_classes=tuple(str(value) for value in street_raw["major_road_classes"]),
+        road_classes=road_classes,
+        major_road_buffer_m=float(street_raw["major_road_buffer_m"]),
+        output_columns=dict(street_raw["output_columns"]),
+    )
+    construction_year = ConstructionYearConfig(
+        index_wfs_url=construction_year_raw["index_wfs_url"],
+        wfs_version=construction_year_raw["wfs_version"],
+        layer_prefix=construction_year_raw["layer_prefix"],
+        target_crs=construction_year_raw["target_crs"],
+        page_size=int(construction_year_raw["page_size"]),
+        max_pages=int(construction_year_raw["max_pages"]),
+        request_timeout_s=int(construction_year_raw["request_timeout_s"]),
+        request_pause_s=float(construction_year_raw["request_pause_s"]),
+        download_timeout_s=int(construction_year_raw["download_timeout_s"]),
+        clip_to_area=bool(construction_year_raw["clip_to_area"]),
+        imagery_dir=Path(construction_year_raw["imagery_dir"]),
+        index_file=Path(construction_year_raw["index_file"]),
+        buildings_file=Path(construction_year_raw["buildings_file"]),
+        labels_file=Path(construction_year_raw["labels_file"]),
+        review_file=Path(construction_year_raw["review_file"]),
+        review_dir=Path(construction_year_raw["review_dir"]),
+        output_file=Path(construction_year_raw["output_file"]),
+        scope=str(construction_year_raw["scope"]),
+        crop_margin_m=float(construction_year_raw["crop_margin_m"]),
+        context_ring_m=float(construction_year_raw["context_ring_m"]),
+        min_building_area_m2=float(construction_year_raw["min_building_area_m2"]),
+        max_crop_px=int(construction_year_raw["max_crop_px"]),
+        distinct_low=float(construction_year_raw["distinct_low"]),
+        distinct_high=float(construction_year_raw["distinct_high"]),
+        ref_dist_low=float(construction_year_raw["ref_dist_low"]),
+        ref_dist_high=float(construction_year_raw["ref_dist_high"]),
+        min_confidence=float(construction_year_raw["min_confidence"]),
+        score_low=float(construction_year_raw["score_low"]),
+        score_high=float(construction_year_raw["score_high"]),
+        sam_enabled=bool(construction_year_raw["sam_enabled"]),
+        sam_model_type=str(construction_year_raw["sam_model_type"]),
+        sam_weights_url=str(construction_year_raw["sam_weights_url"]),
+        sam_weights_file=Path(construction_year_raw["sam_weights_file"]),
+        sam_max_buildings=int(construction_year_raw["sam_max_buildings"]),
+        surrounding_radius_m=float(construction_year_raw["surrounding_radius_m"]),
+        min_surrounding_known=int(construction_year_raw["min_surrounding_known"]),
+        age_cohort_bounds=tuple(
+            int(value) for value in construction_year_raw["age_cohort_bounds"]
+        ),
+        output_columns=dict(construction_year_raw["output_columns"]),
+    )
+    job_hubs = tuple(
+        JobHubConfig(
+            name=str(hub["name"]),
+            lat=float(hub["lat"]),
+            lon=float(hub["lon"]),
+        )
+        for hub in transit_raw["job_hubs"]
+    )
+    transit = TransitConfig(
+        gtfs_url=transit_raw["gtfs_url"],
+        gtfs_cache=Path(transit_raw["gtfs_cache"]),
+        cache_max_age_days=int(transit_raw["cache_max_age_days"]),
+        source_crs=transit_raw["source_crs"],
+        target_crs=transit_raw["target_crs"],
+        request_timeout_s=int(transit_raw["request_timeout_s"]),
+        service_weekday=str(transit_raw["service_weekday"]),
+        peak_departure_time=str(transit_raw["peak_departure_time"]),
+        offpeak_departure_time=str(transit_raw["offpeak_departure_time"]),
+        frequency_start_time=str(transit_raw["frequency_start_time"]),
+        frequency_end_time=str(transit_raw["frequency_end_time"]),
+        connection_window_start_time=str(transit_raw["connection_window_start_time"]),
+        max_journey_minutes=float(transit_raw["max_journey_minutes"]),
+        access_walk_radius_m=float(transit_raw["access_walk_radius_m"]),
+        max_access_distance_m=float(transit_raw["max_access_distance_m"]),
+        destination_walk_radius_m=float(transit_raw["destination_walk_radius_m"]),
+        transfer_walk_radius_m=float(transit_raw["transfer_walk_radius_m"]),
+        min_transfer_time_s=int(transit_raw["min_transfer_time_s"]),
+        walking_speed_kmh=float(transit_raw["walking_speed_kmh"]),
+        line_column=str(transit_raw["line_column"]),
+        centre_lat=float(transit_raw["centre_lat"]),
+        centre_lon=float(transit_raw["centre_lon"]),
+        job_hubs=job_hubs,
+        output_columns=dict(transit_raw["output_columns"]),
+    )
     return FlatFeatureConfig(
         paths=paths,
         rcn=rcn,
         cadastre=cadastre,
         osm=osm,
         features=features,
+        building=building,
         accessibility=accessibility,
+        street=street,
+        construction_year=construction_year,
+        transit=transit,
     )
