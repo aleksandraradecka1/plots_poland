@@ -86,24 +86,53 @@ Shared utilities used by the pipeline modules.
 
 ## Setup
 
+This project uses [uv](https://docs.astral.sh/uv/) for dependency management. Dependencies are declared in the repository-root `pyproject.toml` and pinned in `uv.lock`.
+
+Install uv (if you don't have it already):
+
 ```bash
-conda env create -f price_data/env.yml
-conda activate dev
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://astral.sh/uv/install.ps1 | iex
+```
+
+Then, from the repository root, create the virtual environment and install all dependencies:
+
+```bash
+uv sync
+```
+
+`uv sync` creates `.venv/` and installs `price_data` and `apartment_prices` in editable mode, so imports such as `from price_data.rcn_pipeline import ...` work from any script in the repository.
+
+To use the environment in an IDE or shell, point it at `.venv/`, or activate it:
+
+```bash
+# Windows
+.venv\Scripts\activate
+
+# macOS / Linux
+source .venv/bin/activate
 ```
 
 ## Usage
 
-Run the transaction pipeline directly (defaults to Mokotów apartments, saves to `lokale_mokotow.duckdb` and `lokale_mokotow.parquet`):
+Run the transaction pipeline directly from the repository root (defaults to Mokotów apartments, saves to `lokale_mokotow.duckdb` and `lokale_mokotow.parquet`):
 
 ```bash
-python price_data/rcn_pipeline.py
+uv run python -m price_data.rcn_pipeline
 ```
 
 Run the inflation downloader standalone:
 
 ```bash
-python price_data/inflation_downloader.py
+uv run python -m price_data.inflation_downloader
 ```
+
+`uv run` executes the command inside the project environment, so there is no need to activate `.venv` first. If you prefer an activated environment, `python -m price_data.rcn_pipeline` works as well.
 
 Or configure and run from a script/notebook:
 
@@ -139,6 +168,14 @@ from price_data.inflation_downloader import InflationDataDownloader
 
 InflationDataDownloader(csv_path="price_data/inflation.csv").run()
 ```
+
+Because the repository is installed in editable mode, these modules can be imported from scripts elsewhere in the repo — for example `apartment_prices/`:
+
+```python
+from price_data.rcn_pipeline import RCNTransactionPipeline
+```
+
+Run those scripts from the repository root with `uv run python -m apartment_prices.<script_name>` (or `uv run python apartment_prices/<script_name>.py`).
 
 ## Example output
 

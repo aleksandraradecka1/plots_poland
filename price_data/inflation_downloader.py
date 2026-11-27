@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import requests
 
-from utils import setup_file_logger
+from price_data.utils import setup_file_logger
 
 logger = logging.getLogger(__name__)
 

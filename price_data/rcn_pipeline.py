@@ -9,8 +9,8 @@ import geopandas as gpd
 import pandas as pd
 from owslib.wfs import WebFeatureService
 
-from inflation_downloader import InflationDataDownloader
-from utils import setup_file_logger, generate_grid_tiles, fetch_tile_remote
+from price_data.inflation_downloader import InflationDataDownloader
+from price_data.utils import setup_file_logger, generate_grid_tiles, fetch_tile_remote
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +220,7 @@ class RCNTransactionPipeline:
             return gpd.GeoDataFrame()
 
         merged = pd.concat(successful_gdfs, ignore_index=True)
+        merged.columns = [c.lower() for c in merged.columns]
         n_before = len(merged)
         # Deduplicate by the natural transaction key (teryt + tran_lokalny_id_iip) —
         # two transactions can share the same geometry (e.g. same building).
@@ -265,6 +266,9 @@ class RCNTransactionPipeline:
         logger.info("Downloading layer '%s' (max_features=%s)", self.layer, self.max_features)
         response = self._wfs.getfeature(**kwargs)
         gdf = gpd.read_file(io.BytesIO(response.read()))
+        # The RCN WFS returns field names in upper case (e.g. TRAN_CENA_BRUTTO);
+        # normalise them to the lower-case names used throughout this pipeline.
+        gdf.columns = [c.lower() for c in gdf.columns]
         logger.info("Downloaded %d features", len(gdf))
 
         # Clip to exact area geometry if area_file was provided
