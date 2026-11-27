@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 import logging
-import time
 from typing import Protocol, cast
 
 import geopandas as gpd
@@ -19,6 +18,7 @@ from apartment_prices.accessibility_utils import (
 from apartment_prices.building_floors import HttpPoster, JsonResponse, RequestsHttpClient
 from apartment_prices.config import AccessibilityConfig, PoiCategoryConfig
 from apartment_prices.geo_utils import buffer_bbox
+from apartment_prices.overpass_utils import OverpassPacer
 from apartment_prices.pedestrian_network import PedestrianRouter
 
 
@@ -49,6 +49,15 @@ class OsmPoiSource:
     config: AccessibilityConfig
     http_client: HttpPoster = field(default_factory=RequestsHttpClient, repr=False)
 
+    @property
+    def _pacer(self) -> OverpassPacer:
+        """Return the configured Overpass pacing and retry helper."""
+        return OverpassPacer(
+            self.config.request_pause_s,
+            self.config.retry_backoff_s,
+            self.config.retry_statuses,
+        )
+
     def _query(self, filters: tuple[str, ...], bbox: tuple[float, float, float, float]) -> str:
         """Build one Overpass query for all filters inside the area bbox."""
         lat_min, lon_min, lat_max, lon_max = bbox
@@ -62,8 +71,7 @@ class OsmPoiSource:
 
     def _pause(self) -> None:
         """Wait between Overpass requests to respect the public rate limit."""
-        if self.config.request_pause_s > 0:
-            time.sleep(self.config.request_pause_s)
+        self._pacer.pause()
 
     def _elements(
         self, filters: tuple[str, ...], bbox: tuple[float, float, float, float]
@@ -74,15 +82,22 @@ class OsmPoiSource:
             try:
                 response = cast(
                     JsonResponse,
-                    self.http_client.post(url, query, self.config.request_timeout_s),
+                    self.http_client.post(url, query, self.config.http_timeout_s),
                 )
                 payload = response.json()
                 if not isinstance(payload, dict):
                     raise ValueError("Overpass response is not a JSON object")
                 elements = payload.get("elements") or []
-                return elements if isinstance(elements, list) else []
+                elements = elements if isinstance(elements, list) else []
+                LOGGER.info(
+                    "Overpass POI query succeeded via %s: %s elements",
+                    url,
+                    len(elements),
+                )
+                return elements
             except (requests.RequestException, ValueError) as exc:
                 LOGGER.warning("Overpass endpoint %s failed: %s", url, exc)
+                self._pacer.backoff(exc)
         return None
 
     def _download_category(
@@ -97,6 +112,9 @@ class OsmPoiSource:
             for element in elements
             if (geometry := element_geometry(element, category.geometry_kind)) is not None
         ]
+        LOGGER.info(
+            "Downloaded POI category %s: %s geometries", category.name, len(geometries)
+        )
         return geometry_frame(geometries, self.config.source_crs), False
 
     def download_category(
@@ -129,6 +147,7 @@ class OsmPoiSource:
                     "geometry": LineString(coordinates),
                 }
             )
+        LOGGER.info("Downloaded OSM walk network: %s ways", len(records))
         if not records:
             return empty
         return gpd.GeoDataFrame(

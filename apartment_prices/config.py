@@ -19,6 +19,9 @@ class PathsConfig:
     area_file: Path
     flat_transactions: Path
     enriched_transactions: Path
+    checkpoint_file: Path
+    checkpoint_interval_s: float
+    log_dir: Path = Path("apartment_prices/logs")
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,8 @@ class RcnConfig:
     garage_function: str
     garage_match_days: int
     request_timeout_s: int
+    request_retries: int
+    retry_backoff_s: float
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,8 @@ class CadastreConfig:
     page_size: int
     max_pages: int
     request_timeout_s: int
+    request_retries: int
+    retry_backoff_s: float
 
 
 @dataclass(frozen=True)
@@ -63,8 +70,13 @@ class OsmConfig:
     levels_tag: str
     match_distance_m: float
     tile_divisions: int
+    min_shared_nodes: int
     max_endpoints_per_tile: int
     request_timeout_s: int
+    http_timeout_s: int
+    request_pause_s: float
+    retry_backoff_s: float
+    retry_statuses: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -81,6 +93,7 @@ class BuildingConfig:
     """Hold buffer and output settings for building-level features."""
 
     buffer_m: float
+    cadastral_match_distance_m: float
     osm_roof_tag: str
     osm_roof_match_distance_m: float
     output_columns: dict[str, str]
@@ -98,6 +111,7 @@ class FeaturesConfig:
     building_key_pattern: str
     transaction_date_column: str
     transaction_type_column: str
+    market_segment_column: str
     seller_column: str
     buyer_column: str
     vat_columns: tuple[str, ...]
@@ -131,7 +145,10 @@ class AccessibilityConfig:
     source_crs: str
     target_crs: str
     request_timeout_s: int
+    http_timeout_s: int
     request_pause_s: float
+    retry_backoff_s: float
+    retry_statuses: tuple[int, ...]
     bbox_buffer_m: float
     max_snap_distance_m: float
     centre_lat: float
@@ -167,7 +184,10 @@ class StreetConfig:
     source_crs: str
     target_crs: str
     request_timeout_s: int
+    http_timeout_s: int
     request_pause_s: float
+    retry_backoff_s: float
+    retry_statuses: tuple[int, ...]
     bbox_buffer_m: float
     road_filters: tuple[str, ...]
     major_road_classes: tuple[str, ...]
@@ -269,25 +289,42 @@ class ConstructionYearConfig:
     max_pages: int
     request_timeout_s: int
     request_pause_s: float
+    request_retries: int
     download_timeout_s: int
+    download_workers: int
     clip_to_area: bool
     imagery_dir: Path
+    sheets_file: Path
     index_file: Path
     buildings_file: Path
     labels_file: Path
-    review_file: Path
-    review_dir: Path
     output_file: Path
     scope: str
+    epoch_grouping: str
+    sheet_columns: tuple[str, ...]
+    manifest_columns: tuple[str, ...]
+    filled_false_values: tuple[str, ...]
+    label_columns: tuple[str, ...]
+    presence_states: tuple[str, ...]
+    score_scale: float
+    advance_cost: float
+    year_columns: tuple[str, ...]
+    year_frame_columns: tuple[str, ...]
+    age_columns: tuple[str, ...]
+    bound_source_values: dict[str, str]
+    default_flat_id_column: str
+    default_building_id_column: str
+    default_building_key_pattern: str
+    default_transaction_date_column: str
+    transaction_year_column: str
     crop_margin_m: float
-    context_ring_m: float
     min_building_area_m2: float
     max_crop_px: int
-    distinct_low: float
-    distinct_high: float
-    ref_dist_low: float
-    ref_dist_high: float
-    min_confidence: float
+    crop_pixel_size_m: float
+    color_change_low: float
+    color_change_high: float
+    shape_iou_low: float
+    shape_iou_high: float
     score_low: float
     score_high: float
     sam_enabled: bool
@@ -347,6 +384,9 @@ def load_config(path: Path) -> FlatFeatureConfig:
         area_file=Path(paths_raw["area_file"]),
         flat_transactions=Path(paths_raw["flat_transactions"]),
         enriched_transactions=Path(paths_raw["enriched_transactions"]),
+        checkpoint_file=Path(paths_raw["checkpoint_file"]),
+        checkpoint_interval_s=float(paths_raw["checkpoint_interval_s"]),
+        log_dir=Path(paths_raw.get("log_dir", "apartment_prices/logs")),
     )
     rcn = RcnConfig(
         wfs_url=rcn_raw["wfs_url"],
@@ -356,6 +396,8 @@ def load_config(path: Path) -> FlatFeatureConfig:
         garage_function=rcn_raw["garage_function"],
         garage_match_days=int(rcn_raw["garage_match_days"]),
         request_timeout_s=int(rcn_raw["request_timeout_s"]),
+        request_retries=int(rcn_raw["request_retries"]),
+        retry_backoff_s=float(rcn_raw["retry_backoff_s"]),
     )
     cadastre = CadastreConfig(
         wfs_url=cadastre_raw["wfs_url"],
@@ -371,6 +413,8 @@ def load_config(path: Path) -> FlatFeatureConfig:
         page_size=int(cadastre_raw["page_size"]),
         max_pages=int(cadastre_raw["max_pages"]),
         request_timeout_s=int(cadastre_raw["request_timeout_s"]),
+        request_retries=int(cadastre_raw["request_retries"]),
+        retry_backoff_s=float(cadastre_raw["retry_backoff_s"]),
     )
     osm = OsmConfig(
         overpass_url=osm_raw["overpass_url"],
@@ -379,8 +423,13 @@ def load_config(path: Path) -> FlatFeatureConfig:
         levels_tag=osm_raw["levels_tag"],
         match_distance_m=float(osm_raw["match_distance_m"]),
         tile_divisions=int(osm_raw["tile_divisions"]),
+        min_shared_nodes=int(osm_raw["min_shared_nodes"]),
         max_endpoints_per_tile=int(osm_raw["max_endpoints_per_tile"]),
         request_timeout_s=int(osm_raw["request_timeout_s"]),
+        http_timeout_s=int(osm_raw["http_timeout_s"]),
+        request_pause_s=float(osm_raw["request_pause_s"]),
+        retry_backoff_s=float(osm_raw["retry_backoff_s"]),
+        retry_statuses=tuple(int(code) for code in osm_raw["retry_statuses"]),
     )
     bands = tuple(
         FloorBandConfig(
@@ -399,6 +448,7 @@ def load_config(path: Path) -> FlatFeatureConfig:
         building_key_pattern=features_raw["building_key_pattern"],
         transaction_date_column=features_raw["transaction_date_column"],
         transaction_type_column=features_raw["transaction_type_column"],
+        market_segment_column=features_raw["market_segment_column"],
         seller_column=features_raw["seller_column"],
         buyer_column=features_raw["buyer_column"],
         vat_columns=tuple(features_raw["vat_columns"]),
@@ -414,6 +464,7 @@ def load_config(path: Path) -> FlatFeatureConfig:
     )
     building = BuildingConfig(
         buffer_m=float(building_raw["buffer_m"]),
+        cadastral_match_distance_m=float(building_raw["cadastral_match_distance_m"]),
         osm_roof_tag=str(building_raw["osm_roof_tag"]),
         osm_roof_match_distance_m=float(building_raw["osm_roof_match_distance_m"]),
         output_columns=dict(building_raw["output_columns"]),
@@ -433,7 +484,10 @@ def load_config(path: Path) -> FlatFeatureConfig:
         source_crs=osm.source_crs,
         target_crs=cadastre.target_crs,
         request_timeout_s=int(accessibility_raw["request_timeout_s"]),
+        http_timeout_s=int(accessibility_raw["http_timeout_s"]),
         request_pause_s=float(accessibility_raw["request_pause_s"]),
+        retry_backoff_s=float(accessibility_raw["retry_backoff_s"]),
+        retry_statuses=tuple(int(code) for code in accessibility_raw["retry_statuses"]),
         bbox_buffer_m=float(accessibility_raw["bbox_buffer_m"]),
         max_snap_distance_m=float(accessibility_raw["max_snap_distance_m"]),
         centre_lat=float(accessibility_raw["centre_lat"]),
@@ -459,7 +513,10 @@ def load_config(path: Path) -> FlatFeatureConfig:
         source_crs=osm.source_crs,
         target_crs=cadastre.target_crs,
         request_timeout_s=int(street_raw["request_timeout_s"]),
+        http_timeout_s=int(street_raw["http_timeout_s"]),
         request_pause_s=float(street_raw["request_pause_s"]),
+        retry_backoff_s=float(street_raw["retry_backoff_s"]),
+        retry_statuses=tuple(int(code) for code in street_raw["retry_statuses"]),
         bbox_buffer_m=float(street_raw["bbox_buffer_m"]),
         road_filters=tuple(str(flt) for flt in street_raw["road_filters"]),
         major_road_classes=tuple(str(value) for value in street_raw["major_road_classes"]),
@@ -476,25 +533,48 @@ def load_config(path: Path) -> FlatFeatureConfig:
         max_pages=int(construction_year_raw["max_pages"]),
         request_timeout_s=int(construction_year_raw["request_timeout_s"]),
         request_pause_s=float(construction_year_raw["request_pause_s"]),
+        request_retries=int(construction_year_raw["request_retries"]),
         download_timeout_s=int(construction_year_raw["download_timeout_s"]),
+        download_workers=int(construction_year_raw["download_workers"]),
         clip_to_area=bool(construction_year_raw["clip_to_area"]),
         imagery_dir=Path(construction_year_raw["imagery_dir"]),
+        sheets_file=Path(construction_year_raw["sheets_file"]),
         index_file=Path(construction_year_raw["index_file"]),
         buildings_file=Path(construction_year_raw["buildings_file"]),
         labels_file=Path(construction_year_raw["labels_file"]),
-        review_file=Path(construction_year_raw["review_file"]),
-        review_dir=Path(construction_year_raw["review_dir"]),
         output_file=Path(construction_year_raw["output_file"]),
         scope=str(construction_year_raw["scope"]),
+        epoch_grouping=str(construction_year_raw["epoch_grouping"]),
+        sheet_columns=tuple(str(value) for value in construction_year_raw["sheet_columns"]),
+        manifest_columns=tuple(str(value) for value in construction_year_raw["manifest_columns"]),
+        filled_false_values=tuple(
+            str(value) for value in construction_year_raw["filled_false_values"]
+        ),
+        label_columns=tuple(str(value) for value in construction_year_raw["label_columns"]),
+        presence_states=tuple(str(value) for value in construction_year_raw["presence_states"]),
+        score_scale=float(construction_year_raw["score_scale"]),
+        advance_cost=float(construction_year_raw["advance_cost"]),
+        year_columns=tuple(str(value) for value in construction_year_raw["year_columns"]),
+        year_frame_columns=tuple(
+            str(value) for value in construction_year_raw["year_frame_columns"]
+        ),
+        age_columns=tuple(str(value) for value in construction_year_raw["age_columns"]),
+        bound_source_values=dict(construction_year_raw["bound_source_values"]),
+        default_flat_id_column=str(construction_year_raw["default_flat_id_column"]),
+        default_building_id_column=str(construction_year_raw["default_building_id_column"]),
+        default_building_key_pattern=str(construction_year_raw["default_building_key_pattern"]),
+        default_transaction_date_column=str(
+            construction_year_raw["default_transaction_date_column"]
+        ),
+        transaction_year_column=str(construction_year_raw["transaction_year_column"]),
         crop_margin_m=float(construction_year_raw["crop_margin_m"]),
-        context_ring_m=float(construction_year_raw["context_ring_m"]),
         min_building_area_m2=float(construction_year_raw["min_building_area_m2"]),
         max_crop_px=int(construction_year_raw["max_crop_px"]),
-        distinct_low=float(construction_year_raw["distinct_low"]),
-        distinct_high=float(construction_year_raw["distinct_high"]),
-        ref_dist_low=float(construction_year_raw["ref_dist_low"]),
-        ref_dist_high=float(construction_year_raw["ref_dist_high"]),
-        min_confidence=float(construction_year_raw["min_confidence"]),
+        crop_pixel_size_m=float(construction_year_raw["crop_pixel_size_m"]),
+        color_change_low=float(construction_year_raw["color_change_low"]),
+        color_change_high=float(construction_year_raw["color_change_high"]),
+        shape_iou_low=float(construction_year_raw["shape_iou_low"]),
+        shape_iou_high=float(construction_year_raw["shape_iou_high"]),
         score_low=float(construction_year_raw["score_low"]),
         score_high=float(construction_year_raw["score_high"]),
         sam_enabled=bool(construction_year_raw["sam_enabled"]),

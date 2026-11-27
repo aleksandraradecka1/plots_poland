@@ -2,8 +2,10 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from itertools import combinations
 import io
 import logging
+import time
 from typing import Protocol, cast
 
 import geopandas as gpd
@@ -13,6 +15,7 @@ from shapely.geometry import Polygon
 
 from apartment_prices.building_utils import extract_building_key
 from apartment_prices.config import CadastreConfig, FlatFeatureConfig, FeaturesConfig, OsmConfig
+from apartment_prices.overpass_utils import OverpassPacer
 
 
 USER_AGENT = "plots-poland-flat-features/1.0 (flat price research pipeline)"
@@ -22,6 +25,13 @@ LOGGER = logging.getLogger(__name__)
 def _is_service_exception(body: bytes) -> bool:
     """Detect an OWS exception document returned with an HTTP 200 response."""
     return b"exceptionreport" in body[:2000].lower()
+
+
+def _decode_bytes(value: object) -> object:
+    """Decode byte-like values returned by the WFS into text."""
+    if hasattr(value, "decode"):
+        return bytes(value).decode("utf-8", errors="replace")
+    return value
 
 
 def _empty_cadastral(config: CadastreConfig) -> gpd.GeoDataFrame:
@@ -129,14 +139,17 @@ class CadastralFloorSource:
         if county.empty:
             return ""
         updated = pd.to_datetime(county[self.config.snapshot_attribute].iloc[0], errors="coerce")
-        return "" if pd.isna(updated) else str(updated.date())
+        if pd.isna(updated):
+            return ""
+        snapshot = str(updated.date())
+        LOGGER.info("Downloaded BDOT10k snapshot date %s", snapshot)
+        return snapshot
 
-    def download(self, bbox: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
-        """Download all cadastral building floor counts for the area bbox."""
+    def _page(self, page: int, bbox: tuple[float, float, float, float]) -> gpd.GeoDataFrame | None:
+        """Return one cadastral WFS page, retrying transient failures."""
         lat_min, lon_min, lat_max, lon_max = bbox
-        frames: list[gpd.GeoDataFrame] = []
-        for page in range(self.config.max_pages):
-            start_index = page * self.config.page_size
+        start_index = page * self.config.page_size
+        for attempt in range(max(1, self.config.request_retries)):
             try:
                 response = cast(
                     ContentResponse,
@@ -155,19 +168,28 @@ class CadastralFloorSource:
                         timeout=self.config.request_timeout_s,
                     ),
                 )
-            except requests.RequestException as exc:
-                LOGGER.warning("Could not download cadastral page %s: %s", page, exc)
-                break
-            if _is_service_exception(response.content):
-                LOGGER.warning("Cadastral WFS returned an exception document; using collected floors")
-                break
-            try:
-                page_frame = gpd.read_file(io.BytesIO(response.content))
+                if _is_service_exception(response.content):
+                    raise ValueError("cadastral WFS returned an exception document")
+                return gpd.read_file(io.BytesIO(response.content))
             except Exception as exc:
-                LOGGER.warning("Could not read cadastral page %s: %s", page, exc)
+                LOGGER.warning(
+                    "Cadastral page %s attempt %s failed: %s", page, attempt + 1, exc
+                )
+                if attempt + 1 < self.config.request_retries:
+                    time.sleep(self.config.retry_backoff_s)
+        return None
+
+    def download(self, bbox: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
+        """Download all cadastral building floor counts for the area bbox."""
+        frames: list[gpd.GeoDataFrame] = []
+        for page in range(self.config.max_pages):
+            page_frame = self._page(page, bbox)
+            if page_frame is None:
+                LOGGER.warning("Cadastral page %s unavailable; using collected buildings", page)
                 break
             if page_frame.empty:
                 break
+            LOGGER.info("Cadastral page %s: %s buildings", page, len(page_frame))
             frames.append(page_frame)
             if len(page_frame) < self.config.page_size:
                 break
@@ -178,11 +200,21 @@ class CadastralFloorSource:
             geometry="geometry",
             crs=self.config.target_crs,
         )
+        LOGGER.info(
+            "Downloaded %s cadastral buildings from %s WFS pages",
+            len(buildings),
+            len(frames),
+        )
         if self.config.floors_attribute not in buildings.columns:
             return _empty_cadastral(self.config)
         buildings[self.config.floors_attribute] = pd.to_numeric(
             buildings[self.config.floors_attribute], errors="coerce"
         )
+        for column in buildings.columns:
+            if column == buildings.geometry.name:
+                continue
+            if buildings[column].dtype == object:
+                buildings[column] = buildings[column].map(_decode_bytes)
         return buildings.drop_duplicates(
             subset=[self.config.building_id_attribute], keep="last"
         )
@@ -261,12 +293,17 @@ def _aggregate_osm_parts(
     records: list[dict[str, object]],
     nodes: dict[int, list[int]],
     relations: list[list[int]],
+    min_shared_nodes: int,
 ) -> list[dict[str, object]]:
     """Apply the tallest part's floors to every part of the same building."""
     groups = _DisjointSet(record["id"] for record in records)  # type: ignore[arg-type]
+    shared: dict[tuple[int, int], int] = {}
     for way_ids in nodes.values():
-        for way_id in way_ids[1:]:
-            groups.union(way_ids[0], way_id)
+        for left, right in combinations(sorted(set(way_ids)), 2):
+            shared[(left, right)] = shared.get((left, right), 0) + 1
+    for (left, right), count in shared.items():
+        if count >= min_shared_nodes:
+            groups.union(left, right)
     for member_ids in relations:
         present = [way_id for way_id in member_ids if way_id in groups.parent]
         for way_id in present[1:]:
@@ -303,6 +340,15 @@ class OsmFloorSource:
     config: OsmConfig
     http_client: HttpPoster = field(default_factory=RequestsHttpClient, repr=False)
 
+    @property
+    def _pacer(self) -> OverpassPacer:
+        """Return the configured Overpass pacing and retry helper."""
+        return OverpassPacer(
+            self.config.request_pause_s,
+            self.config.retry_backoff_s,
+            self.config.retry_statuses,
+        )
+
     def _query(self, bbox: tuple[float, float, float, float]) -> str:
         """Build an Overpass query for one bbox tile of floor-tagged buildings."""
         lat_min, lon_min, lat_max, lon_max = bbox
@@ -314,6 +360,8 @@ class OsmFloorSource:
             f'way["building:part"]["{self.config.levels_tag}"]'
             f"({lat_min},{lon_min},{lat_max},{lon_max});"
             f'relation["building"]["{self.config.levels_tag}"]'
+            f"({lat_min},{lon_min},{lat_max},{lon_max});"
+            f'relation["building:part"]["{self.config.levels_tag}"]'
             f"({lat_min},{lon_min},{lat_max},{lon_max});"
             ");out meta geom;"
         )
@@ -344,7 +392,9 @@ class OsmFloorSource:
         ]
 
     def _download_tile(
-        self, bbox: tuple[float, float, float, float]
+        self,
+        bbox: tuple[float, float, float, float],
+        pacer: OverpassPacer,
     ) -> tuple[list[object], Exception | None]:
         """Return one tile's OSM elements, or the last endpoint error."""
         query = self._query(bbox).encode("utf-8")
@@ -357,26 +407,33 @@ class OsmFloorSource:
                     self.http_client.post(
                         url=url,
                         data=query,
-                        timeout=self.config.request_timeout_s,
+                        timeout=self.config.http_timeout_s,
                     ),
                 )
                 candidate = response.json()
                 if not isinstance(candidate, dict):
                     raise ValueError("Overpass response is not a JSON object")
                 elements = candidate.get("elements") or []
-                return elements if isinstance(elements, list) else [], None
+                elements = elements if isinstance(elements, list) else []
+                LOGGER.info(
+                    "Overpass tile succeeded via %s: %s elements", url, len(elements)
+                )
+                return elements, None
             except (requests.RequestException, ValueError) as exc:
                 last_error = exc
                 LOGGER.warning("Overpass endpoint %s failed: %s", url, exc)
+                pacer.backoff(exc)
         return [], last_error
 
     def download(self, bbox: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
         """Query Overpass tile by tile and return OSM floors with edit dates."""
+        pacer = self._pacer
         elements: list[object] = []
         seen: set[tuple[object, object]] = set()
         failed_tiles = 0
-        for tile in self._tiles(bbox):
-            tile_elements, error = self._download_tile(tile)
+        tiles = self._tiles(bbox)
+        for tile in tiles:
+            tile_elements, error = self._download_tile(tile, pacer)
             if error is not None:
                 failed_tiles += 1
                 LOGGER.warning("OSM tile %s failed: %s", tile, error)
@@ -389,12 +446,25 @@ class OsmFloorSource:
                     continue
                 seen.add(key)
                 elements.append(element)
+            pacer.pause()
+        if failed_tiles:
+            LOGGER.warning(
+                "OSM floors incomplete: %s of %s tiles failed", failed_tiles, len(tiles)
+            )
         if not elements:
             LOGGER.warning("No OSM floor data available after %s failed tiles", failed_tiles)
             return self._empty()
 
         parsed, nodes, relations = _parse_osm_elements(elements, self.config.levels_tag)
-        records = _aggregate_osm_parts(parsed, nodes, relations)
+        records = _aggregate_osm_parts(
+            parsed, nodes, relations, self.config.min_shared_nodes
+        )
+        LOGGER.info(
+            "Downloaded OSM floors: %s elements from %s tiles -> %s buildings",
+            len(elements),
+            len(tiles) - failed_tiles,
+            len(records),
+        )
         if not records:
             return self._empty()
         return gpd.GeoDataFrame(

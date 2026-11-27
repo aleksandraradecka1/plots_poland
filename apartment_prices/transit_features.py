@@ -93,6 +93,7 @@ class GtfsTransitSource:
         """Return a fresh GTFS archive, downloading it when needed."""
         cached = self._cached()
         if cached is not None:
+            LOGGER.info("Using cached GTFS archive %s", self.config.gtfs_cache)
             return cached
         stale = self.config.gtfs_cache.read_bytes() if self.config.gtfs_cache.exists() else None
         try:
@@ -108,6 +109,11 @@ class GtfsTransitSource:
             return stale
         self.config.gtfs_cache.parent.mkdir(parents=True, exist_ok=True)
         self.config.gtfs_cache.write_bytes(content)
+        LOGGER.info(
+            "Downloaded GTFS archive: %s KiB to %s",
+            len(content) // 1024,
+            self.config.gtfs_cache,
+        )
         return content
 
     def _parse(self, archive: zipfile.ZipFile) -> TransitData:

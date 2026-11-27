@@ -120,6 +120,7 @@ class FlatFeatureExtractor:
             names["building_floor_date"]: building_date,
             names["vat_status"]: vat_status,
             names["transaction_type"]: flats.get(features_cfg.transaction_type_column, None),
+            names["market_segment"]: flats.get(features_cfg.market_segment_column, None),
             names["seller_type"]: flats.get(features_cfg.seller_column, None),
             names["buyer_type"]: flats.get(features_cfg.buyer_column, None),
             names["has_garage"]: has_garage,
