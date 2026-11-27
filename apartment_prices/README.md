@@ -56,3 +56,30 @@ the configured job hubs (Służewiec, Centrum Śródmieście). Travel-time runs 
 forward connection scan in `transit_router.TransitRouter`; the feed is read through
 `zipfile` and `pandas`.
 
+### Model-ready datasets
+
+Turn the enriched parquet into train/validation/test matrices with imputation,
+winsorisation, `log1p`, one-hot encoding and `StandardScaler` fitted on the
+training split only:
+
+```bash
+uv run python -m apartment_prices.modeling.run_preprocessing
+```
+
+This reads `output_data/lokale_ursynow_features.parquet` and writes
+`output_data/model_ready/`:
+
+- `X_train.parquet`, `X_validation.parquet`, `X_test.parquet` and matching
+  `y_*.parquet` (target `price_per_sqm_norm`, index `transaction_id`);
+- `helpers_*.parquet` with dates, coordinates, building key and
+  `spatial_group_id` (never model features);
+- `raw_features.parquet`, `targets.parquet`, `helpers.parquet` for refitting the
+  preprocessor inside each spatial CV fold;
+- `preprocessor.joblib`, `feature_names.json`, `run_config.json` and
+  `preprocessing_report.json`.
+
+The default out-of-time split is train <= 2023, validation = 2024, test =
+2025-2026. Model-side spatial CV should fit a **fresh**
+`FlatPricePreprocessor` per fold with `GroupKFold` on `spatial_group_id`; never
+refit on validation/test.
+
