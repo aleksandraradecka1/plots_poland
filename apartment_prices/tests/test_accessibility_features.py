@@ -321,6 +321,27 @@ def test_poi_source_retries_fallback_endpoint(
     assert frame.crs.to_epsg() == 4326
 
 
+def test_poi_source_uses_query_and_http_timeouts(
+    source_config: AccessibilityConfig,
+) -> None:
+    """Send the Overpass timeout in the query and use the client timeout for HTTP."""
+    captured: dict = {}
+
+    class FakeHttp:
+        """Capture the query body and client timeout."""
+
+        def post(self, url: str, data: bytes, timeout: int) -> object:
+            captured.update(data=data, timeout=timeout)
+            return type("Response", (), {"json": lambda self: {"elements": []}})()
+
+    OsmPoiSource(source_config, http_client=FakeHttp()).download_category(
+        source_config.categories[0], (52.0, 21.0, 52.1, 21.1)
+    )
+
+    assert f"[timeout:{source_config.request_timeout_s}]".encode() in captured["data"]
+    assert captured["timeout"] == source_config.http_timeout_s
+
+
 def test_poi_source_returns_empty_when_all_endpoints_fail(
     source_config: AccessibilityConfig,
 ) -> None:

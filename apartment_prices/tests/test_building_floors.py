@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+import logging
 from pathlib import Path
 
 import geopandas as gpd
@@ -15,12 +16,16 @@ from apartment_prices.building_floors import (
     RequestsHttpClient,
 )
 from apartment_prices.config import load_config
+from apartment_prices.overpass_utils import OverpassPacer
 
 
 @pytest.fixture
 def config() -> object:
     loaded = load_config(Path("config/flat_features_config.yaml"))
-    return replace(loaded, osm=replace(loaded.osm, tile_divisions=1))
+    return replace(
+        loaded,
+        osm=replace(loaded.osm, tile_divisions=1, request_pause_s=0.0),
+    )
 
 
 def _flats() -> gpd.GeoDataFrame:
@@ -214,7 +219,8 @@ def test_cadastral_source_falls_back_to_empty_on_service_exception(config: objec
             content = b'<?xml version="1.0"?><ows:ExceptionReport><ows:Exception/></ows:ExceptionReport>'
             return type("Response", (), {"content": content})()
 
-    source = CadastralFloorSource(config.cadastre, config.features, http_client=FakeHttp())
+    cadastral = replace(config.cadastre, request_retries=1)
+    source = CadastralFloorSource(cadastral, config.features, http_client=FakeHttp())
 
     buildings = source.download((52.0, 21.0, 52.1, 21.1))
 
@@ -231,7 +237,8 @@ def test_cadastral_source_falls_back_to_empty_on_request_error(config: object) -
             """Simulate an unavailable cadastral service."""
             raise requests.ConnectionError("service unavailable")
 
-    source = CadastralFloorSource(config.cadastre, config.features, http_client=FakeHttp())
+    cadastral = replace(config.cadastre, request_retries=1)
+    source = CadastralFloorSource(cadastral, config.features, http_client=FakeHttp())
 
     assert source.download((52.0, 21.0, 52.1, 21.1)).empty
     assert source.snapshot_date() == ""
@@ -464,3 +471,154 @@ def test_osm_source_returns_empty_when_all_endpoints_fail(config: object) -> Non
     assert osm.empty
     assert osm.columns.tolist() == ["osm_floor_count", "osm_floor_date", "geometry"]
     assert osm.crs.to_epsg() == 4326
+
+
+def test_cadastral_source_retries_transient_page_failure(
+    config: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry a failed cadastral page instead of losing later buildings."""
+    calls = 0
+    payload = _cadastre_payload([("146513_8.1079.10_BUD", 4)])
+
+    class FakeHttp:
+        """Fail once and then return the prepared page."""
+
+        def get(self, url: str, params: dict, timeout: int) -> object:
+            """Raise on the first request and succeed afterwards."""
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise requests.ConnectionError("offline")
+            return type("Response", (), {"content": payload})()
+
+    monkeypatch.setattr("apartment_prices.building_floors.time.sleep", lambda _: None)
+    cadastral = replace(config.cadastre, request_retries=3, retry_backoff_s=0.0)
+    source = CadastralFloorSource(cadastral, config.features, http_client=FakeHttp())
+
+    buildings = source.download((52.0, 21.0, 52.1, 21.1))
+
+    assert calls == 2
+    assert buildings["ID_BUDYNKU"].tolist() == ["146513_8.1079.10_BUD"]
+
+
+def test_osm_endpoints_are_independent_and_all_attempted(config: object) -> None:
+    endpoints = (config.osm.overpass_url, *config.osm.fallback_urls)
+    assert len(set(endpoints)) == len(endpoints)
+    assert not any(
+        "kumi.systems" in url or "private.coffee" in url for url in endpoints
+    )
+    assert config.osm.max_endpoints_per_tile >= len(endpoints)
+
+
+def test_osm_source_separates_query_and_http_timeouts(config: object) -> None:
+    captured: dict = {}
+
+    class FakeHttp:
+        """Capture the request body and client timeout."""
+
+        def post(self, url: str, data: bytes, timeout: int) -> object:
+            captured.update(data=data, timeout=timeout)
+            return type("Response", (), {"json": lambda self: {"elements": []}})()
+
+    OsmFloorSource(config.osm, http_client=FakeHttp()).download((52.0, 21.0, 52.1, 21.1))
+
+    assert f"[timeout:{config.osm.request_timeout_s}]".encode("utf-8") in captured["data"]
+    assert captured["timeout"] == config.osm.http_timeout_s
+    assert b'relation["building:part"]' in captured["data"]
+
+
+def test_overpass_pacer_honours_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("apartment_prices.overpass_utils.time.sleep", sleeps.append)
+    response = requests.Response()
+    response.status_code = 429
+    response.headers["Retry-After"] = "45"
+
+    OverpassPacer(0.0, 30.0, (406, 429)).backoff(
+        requests.HTTPError("too many requests", response=response)
+    )
+
+    assert sleeps == [45.0]
+
+
+def test_overpass_pacer_ignores_non_retryable_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("apartment_prices.overpass_utils.time.sleep", sleeps.append)
+
+    OverpassPacer(0.0, 30.0, (429,)).backoff(requests.ConnectionError("offline"))
+
+    assert sleeps == []
+
+
+def test_corner_touching_buildings_keep_their_own_floor_counts(config: object) -> None:
+    body = {
+        "elements": [
+            _osm_way(
+                1,
+                2,
+                "2025-01-01T00:00:00Z",
+                [1, 2, 3, 1],
+                [(21.0, 52.0), (21.001, 52.0), (21.001, 52.001), (21.0, 52.0)],
+            ),
+            _osm_way(
+                2,
+                5,
+                "2025-01-01T00:00:00Z",
+                [3, 4, 5, 3],
+                [(21.001, 52.001), (21.002, 52.001), (21.002, 52.002), (21.001, 52.001)],
+            ),
+        ]
+    }
+
+    class FakeHttp:
+        """Return two buildings that touch at one node."""
+
+        def post(self, url: str, data: bytes, timeout: int) -> object:
+            return type("Response", (), {"json": lambda self: body})()
+
+    osm = OsmFloorSource(config.osm, http_client=FakeHttp()).download(
+        (52.0, 21.0, 52.002, 21.002)
+    )
+
+    assert osm["osm_floor_count"].tolist() == [2.0, 5.0]
+
+
+def test_partial_tile_failure_is_logged(
+    config: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    tiled = replace(
+        config,
+        osm=replace(config.osm, tile_divisions=2, max_endpoints_per_tile=1),
+    )
+    body = {
+        "elements": [
+            _osm_way(
+                7,
+                6,
+                "2025-04-01T10:00:00Z",
+                [1, 2, 3, 1],
+                [(21.0, 52.0), (21.001, 52.0), (21.001, 52.001), (21.0, 52.0)],
+            )
+        ]
+    }
+    calls = 0
+
+    class FakeHttp:
+        """Fail the first tile and return data for the rest."""
+
+        def post(self, url: str, data: bytes, timeout: int) -> object:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise requests.ConnectionError("offline")
+            return type("Response", (), {"json": lambda self: body})()
+
+    with caplog.at_level(logging.WARNING, logger="apartment_prices.building_floors"):
+        osm = OsmFloorSource(tiled.osm, http_client=FakeHttp()).download(
+            (52.0, 21.0, 52.2, 21.2)
+        )
+
+    assert not osm.empty
+    assert any("OSM floors incomplete: 1 of 4 tiles failed" in m for m in caplog.messages)

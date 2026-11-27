@@ -2,6 +2,9 @@ PATHS:
   area_file: apartment_prices/ursynow_district.geojson
   flat_transactions: apartment_prices/lokale_ursynow.parquet
   enriched_transactions: apartment_prices/lokale_ursynow_features.parquet
+  checkpoint_file: apartment_prices/data/pipeline_checkpoint.parquet
+  checkpoint_interval_s: 300
+  log_dir: apartment_prices/logs
 RCN:
   wfs_url: https://mapy.geoportal.gov.pl/wss/service/rcn
   wfs_version: "2.0.0"
@@ -10,6 +13,8 @@ RCN:
   garage_function: garaz
   garage_match_days: 365
   request_timeout_s: 120
+  request_retries: 3
+  retry_backoff_s: 30.0
 CADASTRE:
   wfs_url: https://mapy.geoportal.gov.pl/wss/service/PZGIK/EGIB/WFS/UslugaZbiorcza
   wfs_version: "2.0.0"
@@ -24,17 +29,26 @@ CADASTRE:
   page_size: 1000
   max_pages: 50
   request_timeout_s: 120
+  request_retries: 3
+  retry_backoff_s: 30.0
 OSM:
   overpass_url: https://overpass-api.de/api/interpreter
+  # Independent providers: kumi.systems is the old hostname of private.coffee,
+  # so it is deliberately not listed as a separate fallback.
   fallback_urls:
-    - https://overpass.kumi.systems/api/interpreter
-    - https://overpass.private.coffee/api/interpreter
+    - https://maps.mail.ru/osm/tools/overpass/api/interpreter
+    - https://ovp.dresel.systems/api/interpreter
   source_crs: EPSG:4326
   levels_tag: building:levels
   match_distance_m: 25.0
   tile_divisions: 4
-  max_endpoints_per_tile: 2
+  min_shared_nodes: 2
+  max_endpoints_per_tile: 3
   request_timeout_s: 90
+  http_timeout_s: 120
+  request_pause_s: 2.0
+  retry_backoff_s: 30.0
+  retry_statuses: [406, 429, 500, 502, 503, 504]
 FEATURES:
   usable_area_column: lok_pow_uzyt
   ancillary_area_column: lok_pow_przyn
@@ -44,6 +58,7 @@ FEATURES:
   building_key_pattern: '^(.*?_BUD)(?:\.\d+)?(?:_LOK.*)?$'
   transaction_date_column: dok_data
   transaction_type_column: tran_rodzaj_trans
+  market_segment_column: tran_rodzaj_rynku
   seller_column: tran_sprzedajacy
   buyer_column: tran_kupujacy
   vat_columns:
@@ -81,6 +96,7 @@ FEATURES:
     building_floor_date: building_floor_date
     vat_status: vat_status
     transaction_type: transaction_type
+    market_segment: market_segment
     seller_type: seller_type
     buyer_type: buyer_type
     has_garage: has_garage
@@ -88,6 +104,7 @@ FEATURES:
     coordinate_y: y
 BUILDING:
   buffer_m: 200.0
+  cadastral_match_distance_m: 25.0
   osm_roof_tag: roof:shape
   osm_roof_match_distance_m: 25.0
   output_columns:
@@ -98,6 +115,7 @@ BUILDING:
     far: floor_area_ratio_200m
     adjacency: building_nearest_building_distance_m
     parking_ratio: parking_ratio_200m
+    source: building_source
     roof_type: roof_type
 TRANSIT:
   gtfs_url: https://mkuran.pl/gtfs/warsaw.zip
@@ -138,7 +156,10 @@ TRANSIT:
     job_hub_travel_offpeak: pt_job_hub_travel_time_offpeak_min
 ACCESSIBILITY:
   request_timeout_s: 180
+  http_timeout_s: 210
   request_pause_s: 2.0
+  retry_backoff_s: 30.0
+  retry_statuses: [406, 429, 500, 502, 503, 504]
   bbox_buffer_m: 2000.0
   max_snap_distance_m: 100.0
   centre_lat: 52.2319
@@ -294,7 +315,10 @@ ACCESSIBILITY:
     walk_score: walkability_score
 STREET:
   request_timeout_s: 180
+  http_timeout_s: 210
   request_pause_s: 2.0
+  retry_backoff_s: 30.0
+  retry_statuses: [406, 429, 500, 502, 503, 504]
   bbox_buffer_m: 2000.0
   road_filters:
     - 'way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|living_street|unclassified|service)$"]'
@@ -338,35 +362,62 @@ CONSTRUCTION_YEAR:
   max_pages: 200
   request_timeout_s: 120
   request_pause_s: 0.5
+  request_retries: 5
   download_timeout_s: 600
+  download_workers: 2
   clip_to_area: true
   # Local artifacts (created on demand; ignored by .gitignore).
   imagery_dir: apartment_prices/data/ortho
+  sheets_file: apartment_prices/data/gugik_sheets.parquet
   index_file: apartment_prices/data/ortho_sheets.parquet
   buildings_file: apartment_prices/data/buildings_ursynow.parquet
   labels_file: apartment_prices/data/construction_year_labels.parquet
-  review_file: apartment_prices/data/construction_year_review.csv
-  review_dir: apartment_prices/data/review_strips
   output_file: apartment_prices/data/buildings_construction_year.parquet
-  # Footprint scope: "district" labels every cadastral building, " flats" only
-  # the buildings that host transactions in the flat extract.
+  # Footprint scope: "district" labels cadastral buildings inside the district
+  # polygon; "flats" only the buildings that host transactions in the flat extract.
   scope: district
-  # Crop geometry and appearance-scoring thresholds.
+  # Group all acquisition dates in a year into one annual epoch. Partial-date
+  # mosaics are combined, so a building is not lost when a year's sheets were
+  # acquired on several dates. Use "date" to keep every exact acquisition date.
+  epoch_grouping: year
+  # Schema and state vocabulary used by the labeling and interval seams.
+  sheet_columns: [sheet_id, acquired, year, pixel_size, filled, url, size_mb]
+  manifest_columns: [sheet_id, acquired, url, path, minx, miny, maxx, maxy]
+  filled_false_values: [NIE, FALSE, NO, "0"]
+  label_columns: [building_id, acquired, score, raw_state, state, confidence]
+  presence_states: [not_exists, construction, exists]
+  score_scale: 50.0
+  advance_cost: 0.05
+  year_columns: [construction_year_min, construction_year_max, construction_year_mid]
+  year_frame_columns: [building_id, construction_year_min, construction_year_max, construction_year_mid, bound_source]
+  age_columns: [building_age_min, building_age_max, building_age_mid]
+  bound_source_values:
+    interval: interval
+    open_lower: open_lower
+    open_upper: open_upper
+    unknown: unknown
+  default_flat_id_column: lok_id_lokalu
+  default_building_id_column: building_id
+  default_building_key_pattern: '^(.*?_BUD)(?:\.\d+)?(?:_LOK.*)?$'
+  default_transaction_date_column: dok_data
+  transaction_year_column: transaction_year
+  # Crop geometry and continuity thresholds against the newest photo.
   crop_margin_m: 5.0
-  context_ring_m: 12.0
   min_building_area_m2: 4.0
   max_crop_px: 512
-  distinct_low: 0.6
-  distinct_high: 2.5
-  ref_dist_low: 0.4
-  ref_dist_high: 2.0
-  min_confidence: 0.55
-  # Presence-score decision bands (below low = absent, above high = present).
+  # Resample every dated and reference crop to this ground resolution before
+  # comparing them, so different source pixel sizes cannot produce shape mismatches.
+  crop_pixel_size_m: 0.5
+  color_change_low: 0.4
+  color_change_high: 2.0
+  shape_iou_low: 0.35
+  shape_iou_high: 0.65
+  # Continuity-score decision bands (below low = absent, above high = present).
   score_low: 0.35
   score_high: 0.65
-  # Optional SAM roof-mask refinement (uv sync --group ml); falls back to
-  # rasterized cadastral footprints when unavailable.
-  sam_enabled: true
+  # Optional SAM roof-mask refinement per dated crop (uv sync --group ml).
+  # Without SAM, shape continuity is unknown and only colour continuity is used.
+  sam_enabled: false
   sam_model_type: vit_b
   sam_weights_url: https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth
   sam_weights_file: apartment_prices/data/sam_vit_b_01ec64.pth
