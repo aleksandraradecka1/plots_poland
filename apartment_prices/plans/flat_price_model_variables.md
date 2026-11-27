@@ -70,8 +70,8 @@ Mostly available directly from RCN `ms:lokale`.
 | number of floors | numeric | BDOT10k | `liczbaKondygnacji`: above-ground storeys; needed for relative floor | High | Medium | Implemented |
 | building height | numeric | LiDAR / OSM / listings | BDOT10k does not store height | Medium | Medium | Not in scope |
 | building function/type | categorical | BDOT10k | Multi-family, tenement, detached, service | Medium | Medium | Implemented |
-| construction year | interval (min/max/mid) | dated GUGiK orthophotos + EGiB footprints + per-epoch SAM segmentation | District-only annual `exists` / `in construction` / `not exists` labels from colour-or-shape continuity with the newest photo; same-year sheets are mosaicked on a common crop grid; first dated image showing a roof bounds the year, pre-2005 coverage leaves an open lower bound | High | High | Implemented |
-| building age | interval (min/max/mid) | derived | Age = transaction year − construction year; open bounds propagate as null age bounds | High | High | Implemented |
+| construction year | interval (min/max/mid) | dated GUGiK orthophotos + EGiB footprints | Estimate construction year bounds from historical aerial imagery | High | High | Not in scope |
+| building age | interval (min/max/mid) | derived | Age = transaction year − construction year; open bounds propagate as null age bounds | High | High | Not in scope |
 | renovation / thermal modernisation | boolean/year | permits / listings | Prefab blocks renovated in the 2000s | High | High | Not in scope |
 | construction technology/material | categorical | listings / building documentation | Not in BDOT10k | Medium | High | Not in scope |
 | roof type | categorical | OSM | `roof:shape` tag from OSM buildings | Low | Medium | Implemented |

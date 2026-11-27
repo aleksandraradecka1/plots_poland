@@ -124,9 +124,6 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
             checkpoint_file=tmp_path / "checkpoint.parquet",
             checkpoint_interval_s=0.0,
         ),
-        construction_year=replace(
-            config.construction_year, output_file=tmp_path / "years.parquet"
-        ),
     )
     gpd.GeoDataFrame(
         geometry=[Point(21.0, 52.0), Point(21.1, 52.1)], crs="EPSG:4326"
@@ -152,14 +149,6 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
         crs="EPSG:2180",
     )
     flats.to_parquet(config.paths.flat_transactions)
-    pd.DataFrame(
-        {
-            "building_id": ["146513_8.1079.10_BUD"],
-            "construction_year_min": [2000],
-            "construction_year_max": [2005],
-            "construction_year_mid": [2002.5],
-        }
-    ).to_parquet(config.construction_year.output_file, index=False)
     garages = gpd.GeoDataFrame(
         {
             "lok_funkcja": ["garaz"],
@@ -198,10 +187,5 @@ def test_pipeline_writes_enriched_parquet(tmp_path: Path) -> None:
     assert pd.isna(written["pt_centre_travel_time_peak_min"]).all()
     assert enriched.equals(written)
 
-    assert written["construction_year_min"].notna().any()
-    assert written["surrounding_buildings_count"].notna().any()
     assert (tmp_path / "checkpoint.parquet").exists()
 
-    config.construction_year.output_file.unlink()
-    without_years = pipeline.run()
-    assert without_years["construction_year_min"].isna().all()

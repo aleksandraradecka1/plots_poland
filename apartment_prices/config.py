@@ -278,67 +278,6 @@ class TransitConfig:
 
 
 @dataclass(frozen=True)
-class ConstructionYearConfig:
-    """Hold orthophoto index, presence labeling and surrounding-age settings."""
-
-    index_wfs_url: str
-    wfs_version: str
-    layer_prefix: str
-    target_crs: str
-    page_size: int
-    max_pages: int
-    request_timeout_s: int
-    request_pause_s: float
-    request_retries: int
-    download_timeout_s: int
-    download_workers: int
-    clip_to_area: bool
-    imagery_dir: Path
-    sheets_file: Path
-    index_file: Path
-    buildings_file: Path
-    labels_file: Path
-    output_file: Path
-    scope: str
-    epoch_grouping: str
-    sheet_columns: tuple[str, ...]
-    manifest_columns: tuple[str, ...]
-    filled_false_values: tuple[str, ...]
-    label_columns: tuple[str, ...]
-    presence_states: tuple[str, ...]
-    score_scale: float
-    advance_cost: float
-    year_columns: tuple[str, ...]
-    year_frame_columns: tuple[str, ...]
-    age_columns: tuple[str, ...]
-    bound_source_values: dict[str, str]
-    default_flat_id_column: str
-    default_building_id_column: str
-    default_building_key_pattern: str
-    default_transaction_date_column: str
-    transaction_year_column: str
-    crop_margin_m: float
-    min_building_area_m2: float
-    max_crop_px: int
-    crop_pixel_size_m: float
-    color_change_low: float
-    color_change_high: float
-    shape_iou_low: float
-    shape_iou_high: float
-    score_low: float
-    score_high: float
-    sam_enabled: bool
-    sam_model_type: str
-    sam_weights_url: str
-    sam_weights_file: Path
-    sam_max_buildings: int
-    surrounding_radius_m: float
-    min_surrounding_known: int
-    age_cohort_bounds: tuple[int, ...]
-    output_columns: dict[str, str]
-
-
-@dataclass(frozen=True)
 class FlatFeatureConfig:
     """Hold all configuration for flat-level feature extraction."""
 
@@ -350,7 +289,6 @@ class FlatFeatureConfig:
     building: BuildingConfig
     accessibility: AccessibilityConfig
     street: StreetConfig
-    construction_year: ConstructionYearConfig
     transit: TransitConfig
 
 
@@ -377,7 +315,6 @@ def load_config(path: Path) -> FlatFeatureConfig:
     building_raw = _section(raw, "BUILDING")
     accessibility_raw = _section(raw, "ACCESSIBILITY")
     street_raw = _section(raw, "STREET")
-    construction_year_raw = _section(raw, "CONSTRUCTION_YEAR")
     transit_raw = _section(raw, "TRANSIT")
 
     paths = PathsConfig(
@@ -524,71 +461,6 @@ def load_config(path: Path) -> FlatFeatureConfig:
         major_road_buffer_m=float(street_raw["major_road_buffer_m"]),
         output_columns=dict(street_raw["output_columns"]),
     )
-    construction_year = ConstructionYearConfig(
-        index_wfs_url=construction_year_raw["index_wfs_url"],
-        wfs_version=construction_year_raw["wfs_version"],
-        layer_prefix=construction_year_raw["layer_prefix"],
-        target_crs=construction_year_raw["target_crs"],
-        page_size=int(construction_year_raw["page_size"]),
-        max_pages=int(construction_year_raw["max_pages"]),
-        request_timeout_s=int(construction_year_raw["request_timeout_s"]),
-        request_pause_s=float(construction_year_raw["request_pause_s"]),
-        request_retries=int(construction_year_raw["request_retries"]),
-        download_timeout_s=int(construction_year_raw["download_timeout_s"]),
-        download_workers=int(construction_year_raw["download_workers"]),
-        clip_to_area=bool(construction_year_raw["clip_to_area"]),
-        imagery_dir=Path(construction_year_raw["imagery_dir"]),
-        sheets_file=Path(construction_year_raw["sheets_file"]),
-        index_file=Path(construction_year_raw["index_file"]),
-        buildings_file=Path(construction_year_raw["buildings_file"]),
-        labels_file=Path(construction_year_raw["labels_file"]),
-        output_file=Path(construction_year_raw["output_file"]),
-        scope=str(construction_year_raw["scope"]),
-        epoch_grouping=str(construction_year_raw["epoch_grouping"]),
-        sheet_columns=tuple(str(value) for value in construction_year_raw["sheet_columns"]),
-        manifest_columns=tuple(str(value) for value in construction_year_raw["manifest_columns"]),
-        filled_false_values=tuple(
-            str(value) for value in construction_year_raw["filled_false_values"]
-        ),
-        label_columns=tuple(str(value) for value in construction_year_raw["label_columns"]),
-        presence_states=tuple(str(value) for value in construction_year_raw["presence_states"]),
-        score_scale=float(construction_year_raw["score_scale"]),
-        advance_cost=float(construction_year_raw["advance_cost"]),
-        year_columns=tuple(str(value) for value in construction_year_raw["year_columns"]),
-        year_frame_columns=tuple(
-            str(value) for value in construction_year_raw["year_frame_columns"]
-        ),
-        age_columns=tuple(str(value) for value in construction_year_raw["age_columns"]),
-        bound_source_values=dict(construction_year_raw["bound_source_values"]),
-        default_flat_id_column=str(construction_year_raw["default_flat_id_column"]),
-        default_building_id_column=str(construction_year_raw["default_building_id_column"]),
-        default_building_key_pattern=str(construction_year_raw["default_building_key_pattern"]),
-        default_transaction_date_column=str(
-            construction_year_raw["default_transaction_date_column"]
-        ),
-        transaction_year_column=str(construction_year_raw["transaction_year_column"]),
-        crop_margin_m=float(construction_year_raw["crop_margin_m"]),
-        min_building_area_m2=float(construction_year_raw["min_building_area_m2"]),
-        max_crop_px=int(construction_year_raw["max_crop_px"]),
-        crop_pixel_size_m=float(construction_year_raw["crop_pixel_size_m"]),
-        color_change_low=float(construction_year_raw["color_change_low"]),
-        color_change_high=float(construction_year_raw["color_change_high"]),
-        shape_iou_low=float(construction_year_raw["shape_iou_low"]),
-        shape_iou_high=float(construction_year_raw["shape_iou_high"]),
-        score_low=float(construction_year_raw["score_low"]),
-        score_high=float(construction_year_raw["score_high"]),
-        sam_enabled=bool(construction_year_raw["sam_enabled"]),
-        sam_model_type=str(construction_year_raw["sam_model_type"]),
-        sam_weights_url=str(construction_year_raw["sam_weights_url"]),
-        sam_weights_file=Path(construction_year_raw["sam_weights_file"]),
-        sam_max_buildings=int(construction_year_raw["sam_max_buildings"]),
-        surrounding_radius_m=float(construction_year_raw["surrounding_radius_m"]),
-        min_surrounding_known=int(construction_year_raw["min_surrounding_known"]),
-        age_cohort_bounds=tuple(
-            int(value) for value in construction_year_raw["age_cohort_bounds"]
-        ),
-        output_columns=dict(construction_year_raw["output_columns"]),
-    )
     job_hubs = tuple(
         JobHubConfig(
             name=str(hub["name"]),
@@ -632,6 +504,5 @@ def load_config(path: Path) -> FlatFeatureConfig:
         building=building,
         accessibility=accessibility,
         street=street,
-        construction_year=construction_year,
         transit=transit,
     )

@@ -22,7 +22,6 @@ from apartment_prices.roof_features import (
     RoofSource,
 )
 from apartment_prices.config import FlatFeatureConfig
-from apartment_prices.construction_year import ConstructionYearJoiner, SurroundingAgeExtractor
 from apartment_prices.flat_features import FlatFeatureExtractor
 from apartment_prices.garage_features import GarageFeatureExtractor, RcnTransactionSource, TransactionSource
 from apartment_prices.geo_utils import area_bbox
@@ -55,18 +54,6 @@ def _concat(flats: gpd.GeoDataFrame, *frames: pd.DataFrame) -> gpd.GeoDataFrame:
 def _elapsed(started: float) -> str:
     """Return the duration since a monotonic timestamp as seconds."""
     return f"{time.monotonic() - started:.1f}s"
-
-
-def _load_construction_years(path: Path) -> pd.DataFrame | None:
-    """Load the optional building-level construction-year table."""
-    if not path.exists():
-        return None
-    try:
-        years = pd.read_parquet(path)
-    except Exception as error:
-        LOGGER.warning("Could not read construction-year table: %s", error)
-        return None
-    return years if "building_id" in years.columns else None
 
 
 @dataclass
@@ -197,22 +184,6 @@ class FlatFeaturePipeline:
             transit = TransitExtractor(self.config.transit).extract(prepared, transit_data)
             checkpointer.update("transit", transit)
 
-            years = _load_construction_years(self.config.construction_year.output_file)
-            construction = ConstructionYearJoiner(self.config).join(flats, years)
-            checkpointer.update("construction_year", construction)
-            surrounding = SurroundingAgeExtractor(
-                self.config.construction_year,
-                flat_id_column=self.config.features.local_id_column,
-                building_id_column=self.config.cadastre.building_id_attribute,
-                building_key_pattern=self.config.features.building_key_pattern,
-                transaction_date_column=self.config.features.transaction_date_column,
-            ).extract(flats, cadastre_buildings, years)
-            checkpointer.update("surrounding_age", surrounding)
-            LOGGER.info(
-                "Construction-year features ready: %s flats with a year interval",
-                int(construction[self.config.construction_year.output_columns["construction_year_mid"]].notna().sum()),
-            )
-
             enriched = _concat(
                 flats,
                 features,
@@ -221,8 +192,6 @@ class FlatFeaturePipeline:
                 transit,
                 building_features,
                 roof_features,
-                construction,
-                surrounding,
             )
             enriched.to_parquet(self.config.paths.enriched_transactions)
             LOGGER.info(
