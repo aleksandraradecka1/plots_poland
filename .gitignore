@@ -1,4 +1,20 @@
-input_data
-logs
+apartment_prices/input_data
+apartment_prices/output_data
+apartment_prices/plans
+apartment_prices/logs
 .duckdb
 *.csv
+*.parquet
+
+.agents/
+.idea/
+.python-version
+.scratch/
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
